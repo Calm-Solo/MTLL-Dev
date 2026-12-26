@@ -33,6 +33,7 @@ import {
   STARTING_ROWS,
   getLevelConfig,
   type CubeKind,
+  type Difficulty,
 } from "../lib/word-qube/config";
 import { generateRow, generateRowLetters } from "../lib/word-qube/generator";
 import { findWordsInRow, hasKeepSafeWord, isValidWord, wordData } from "../lib/word-qube/words";
@@ -68,7 +69,7 @@ function withBoard(
   overrides: Partial<GameState> = {},
   kinds?: CubeKind[][]
 ): GameState {
-  const base = startGame("arcade", mulberry32(7));
+  const base = startGame("arcade", "normal", mulberry32(7));
   const board = padBoard(
     letters.map((row, i) => makeRow(100 + i, row, { kinds: kinds?.[i] }))
   );
@@ -148,9 +149,10 @@ check("every generated row has a valid word in the level range", () => {
 check("menu -> start -> playing", () => {
   const menu = createMenuState("arcade");
   assert.equal(menu.phase, "menu");
-  const s = startGame("arcade", mulberry32(1));
+  const s = startGame("arcade", "normal", mulberry32(1));
   assert.equal(s.phase, "playing");
   assert.equal(s.level, 1);
+  assert.equal(s.difficulty, "normal");
   assert.equal(s.score, 0);
   assert.equal(s.integrity, START_INTEGRITY);
   assert.equal(s.runway, START_RUNWAY);
@@ -169,7 +171,7 @@ check("menu -> start -> playing", () => {
 });
 
 check("pause stops the timer; resume restarts it", () => {
-  const s = startGame("arcade", mulberry32(2));
+  const s = startGame("arcade", "normal", mulberry32(2));
   const before = s.timer;
   const paused = pauseGame(s);
   assert.equal(paused.phase, "paused");
@@ -303,7 +305,7 @@ check("invalid word: Arcade breaks combo, Learn keeps combo", () => {
 });
 
 check("rows step to the edge; a missed row costs one shield", () => {
-  let s = startGame("arcade", mulberry32(9));
+  let s = startGame("arcade", "normal", mulberry32(9));
   s = {
     ...s,
     board: padBoard([makeRow(50, ["c", "a", "t", "s", "u"])]),
@@ -317,7 +319,7 @@ check("rows step to the edge; a missed row costs one shield", () => {
 });
 
 check("losing the last shield ends the game", () => {
-  let s = startGame("arcade", mulberry32(10));
+  let s = startGame("arcade", "normal", mulberry32(10));
   s = {
     ...s,
     integrity: 1,
@@ -449,7 +451,7 @@ check("a miss shrinks extra runway before costing a shield", () => {
 check("opening platform is longer than the old 3-row board", () => {
   assert.ok(START_RUNWAY >= 6, "start runway should give more thinking time");
   assert.ok(MAX_RUNWAY > START_RUNWAY, "perfect play can still grow the platform");
-  const s = startGame("learn", mulberry32(11));
+  const s = startGame("learn", "normal", mulberry32(11));
   assert.equal(s.board.filter((row) => row !== null).length, STARTING_ROWS);
 });
 
@@ -472,6 +474,32 @@ check("hint does nothing in Arcade mode or at zero hints", () => {
     hintsLeft: 0,
   });
   assert.equal(requestHint(noHints), noHints);
+});
+
+check("difficulty sets opening speed and still speeds up by level", () => {
+  const difficulties: Difficulty[] = ["easy", "normal", "hard"];
+  const easy = getLevelConfig(1, "arcade", "easy").stepTime;
+  const normal = getLevelConfig(1, "arcade", "normal").stepTime;
+  const hard = getLevelConfig(1, "arcade", "hard").stepTime;
+  assert.ok(easy > normal, "Easy starts slower than Normal");
+  assert.ok(normal > hard, "Normal starts slower than Hard");
+
+  for (const difficulty of difficulties) {
+    const level1 = getLevelConfig(1, "arcade", difficulty).stepTime;
+    const level2 = getLevelConfig(2, "arcade", difficulty).stepTime;
+    assert.ok(level2 < level1, `${difficulty} level 2 must be faster than level 1`);
+    assert.ok(
+      getLevelConfig(1, "learn", difficulty).stepTime > level1,
+      `Learn ${difficulty} must be slower than Arcade ${difficulty}`
+    );
+  }
+
+  const easyGame = startGame("arcade", "easy", mulberry32(21));
+  const hardGame = startGame("arcade", "hard", mulberry32(21));
+  assert.equal(easyGame.difficulty, "easy");
+  assert.equal(hardGame.difficulty, "hard");
+  assert.equal(easyGame.stepTime, easy);
+  assert.equal(hardGame.stepTime, hard);
 });
 
 check("generateRowLetters still returns five letters", () => {

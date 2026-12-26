@@ -18,8 +18,10 @@ import {
   START_INTEGRITY,
   START_RUNWAY,
   STARTING_ROWS,
+  DEFAULT_DIFFICULTY,
   getLevelConfig,
   type CubeKind,
+  type Difficulty,
   type Mode,
   type RowPattern,
 } from "./config";
@@ -54,6 +56,7 @@ export interface Hint {
 export interface GameState {
   phase: Phase;
   mode: Mode;
+  difficulty: Difficulty;
   level: number;
   score: number;
   combo: number; // consecutive valid words
@@ -62,7 +65,7 @@ export interface GameState {
   clearedRows: number; // cleared rows in the current level
   board: (Row | null)[]; // index 0 = platform edge, last = back
   timer: number; // seconds left in the current step
-  stepTime: number; // base seconds per step for this level and mode
+  stepTime: number; // base seconds per step for this level, mode, and difficulty
   stepSlowBonus: number; // slow seconds already added to this step
   selection: Selection | null;
   hintsLeft: number;
@@ -128,12 +131,14 @@ function spawnRow(state: GameState, id: number): { row: Row; seenAdvantage: bool
 
 export function createMenuState(
   mode: Mode = "arcade",
+  difficulty: Difficulty = DEFAULT_DIFFICULTY,
   rand: () => number = Math.random
 ): GameState {
-  const cfg = getLevelConfig(1, mode);
+  const cfg = getLevelConfig(1, mode, difficulty);
   return {
     phase: "menu",
     mode,
+    difficulty,
     level: 1,
     score: 0,
     combo: 0,
@@ -159,9 +164,13 @@ export function createMenuState(
   };
 }
 
-export function startGame(mode: Mode, rand: () => number = Math.random): GameState {
-  const base = createMenuState(mode, rand);
-  const cfg = getLevelConfig(1, mode);
+export function startGame(
+  mode: Mode,
+  difficulty: Difficulty = DEFAULT_DIFFICULTY,
+  rand: () => number = Math.random
+): GameState {
+  const base = createMenuState(mode, difficulty, rand);
+  const cfg = getLevelConfig(1, mode, difficulty);
   const board = emptyBoard(START_RUNWAY);
   let nextRowId = 1;
   let seenAdvantage = false;
@@ -196,7 +205,7 @@ export function startGame(mode: Mode, rand: () => number = Math.random): GameSta
 }
 
 export function backToMenu(state: GameState): GameState {
-  return createMenuState(state.mode, state.rand);
+  return createMenuState(state.mode, state.difficulty, state.rand);
 }
 
 export function pauseGame(state: GameState): GameState {
@@ -342,7 +351,7 @@ function finishClear(
     if (grown.runway > state.runway) parts.push("Runway +1");
   }
 
-  const levelBefore = getLevelConfig(state.level, state.mode);
+  const levelBefore = getLevelConfig(state.level, state.mode, state.difficulty);
   let level = state.level;
   let stepTime = state.stepTime;
   let timer = state.timer;
@@ -354,7 +363,7 @@ function finishClear(
   if (clearedRows >= levelBefore.rowsToPass) {
     level += 1;
     clearedRows = 0;
-    const cfg = getLevelConfig(level, state.mode);
+    const cfg = getLevelConfig(level, state.mode, state.difficulty);
     stepTime = cfg.stepTime;
     timer = cfg.stepTime;
     stepSlowBonus = 0;

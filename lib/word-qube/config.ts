@@ -1,8 +1,12 @@
 // All Word Qube tuning numbers live here. Change them in one place.
 
 export type Mode = "arcade" | "learn";
+export type Difficulty = "easy" | "normal" | "hard";
 export type CubeKind = "normal" | "advantage" | "keep";
 export type RowPattern = "plain" | "split" | "advantage" | "keep";
+
+export const DEFAULT_DIFFICULTY: Difficulty = "normal";
+export const DIFFICULTIES: Difficulty[] = ["easy", "normal", "hard"];
 
 export const COLUMNS = 5;
 export const BOARD_ROWS = 6; // starting runway; index 0 = platform edge
@@ -46,20 +50,34 @@ export interface LevelConfig {
   maxWordLength: number;
 }
 
-const STEP_TIMES = [4.4, 3.9, 3.5, 3.1];
+const STEP_TIMES: Record<Difficulty, number[]> = {
+  easy: [6.2, 5.7, 5.2, 4.8],
+  normal: [5.4, 5.0, 4.6, 4.2],
+  hard: [4.4, 3.9, 3.5, 3.1],
+};
+const MIN_STEP_TIMES: Record<Difficulty, number> = {
+  easy: 3.4,
+  normal: 2.8,
+  hard: 2.0,
+};
 const ROWS_TO_PASS = [6, 6, 8, 8];
-const MIN_STEP_TIME = 2.0;
 
-export function getLevelConfig(level: number, mode: Mode): LevelConfig {
+export function getLevelConfig(
+  level: number,
+  mode: Mode,
+  difficulty: Difficulty = DEFAULT_DIFFICULTY
+): LevelConfig {
   const lvl = Math.max(1, Math.floor(level));
+  const stepTimes = STEP_TIMES[difficulty];
+  const minStepTime = MIN_STEP_TIMES[difficulty];
 
   let base: number;
-  if (lvl <= STEP_TIMES.length) {
-    base = STEP_TIMES[lvl - 1];
+  if (lvl <= stepTimes.length) {
+    base = stepTimes[lvl - 1];
   } else {
     base = Math.max(
-      MIN_STEP_TIME,
-      STEP_TIMES[STEP_TIMES.length - 1] - 0.2 * (lvl - STEP_TIMES.length)
+      minStepTime,
+      stepTimes[stepTimes.length - 1] - 0.2 * (lvl - stepTimes.length)
     );
   }
 

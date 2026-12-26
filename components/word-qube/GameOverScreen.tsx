@@ -1,9 +1,10 @@
 "use client";
 
-import type { Mode } from "@/lib/word-qube/config";
+import type { Difficulty, Mode } from "@/lib/word-qube/config";
 
 interface GameOverScreenProps {
   mode: Mode;
+  difficulty: Difficulty;
   score: number;
   level: number;
   best: number;
@@ -14,6 +15,7 @@ interface GameOverScreenProps {
 
 export default function GameOverScreen({
   mode,
+  difficulty,
   score,
   level,
   best,
@@ -33,7 +35,7 @@ export default function GameOverScreen({
           Game over
         </h2>
         <p className="mt-1 text-xs uppercase tracking-wider text-slate-500">
-          {mode === "learn" ? "Learn mode" : "Arcade mode"}
+          {mode === "learn" ? "Learn mode" : "Arcade mode"} · {difficulty}
         </p>
 
         <div className="mt-4 rounded-xl border border-slate-700/70 bg-slate-950/60 px-4 py-3">

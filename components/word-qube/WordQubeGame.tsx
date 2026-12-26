@@ -7,7 +7,14 @@ import Hud from "./Hud";
 import PauseOverlay from "./PauseOverlay";
 import StartScreen from "./StartScreen";
 import WordBuffer from "./WordBuffer";
-import { FLASH_DURATION_MS, HINT_DURATION_MS, type Mode } from "@/lib/word-qube/config";
+import {
+  DEFAULT_DIFFICULTY,
+  DIFFICULTIES,
+  FLASH_DURATION_MS,
+  HINT_DURATION_MS,
+  type Difficulty,
+  type Mode,
+} from "@/lib/word-qube/config";
 import {
   advantageRow,
   backToMenu,
@@ -32,22 +39,47 @@ import {
 } from "@/lib/word-qube/engine";
 import { speakWord, stopSpeaking } from "@/lib/word-qube/speech";
 
-const bestKey = (mode: Mode) => `word-qube-best-${mode}`;
+const MODES: Mode[] = ["arcade", "learn"];
+const bestKey = (mode: Mode, difficulty: Difficulty) =>
+  `word-qube-best-${mode}-${difficulty}`;
+const legacyBestKey = (mode: Mode) => `word-qube-best-${mode}`;
+
+function emptyBests(): Record<Mode, Record<Difficulty, number>> {
+  return {
+    arcade: { easy: 0, normal: 0, hard: 0 },
+    learn: { easy: 0, normal: 0, hard: 0 },
+  };
+}
+
+function readScore(key: string): number {
+  const value = Number(window.localStorage.getItem(key) ?? "0");
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
 
 export default function WordQubeGame() {
-  const [state, setState] = useState<GameState>(() => createMenuState("arcade"));
+  const [state, setState] = useState<GameState>(() =>
+    createMenuState("arcade", DEFAULT_DIFFICULTY)
+  );
   const [menuMode, setMenuMode] = useState<Mode>("arcade");
-  const [bests, setBests] = useState<Record<Mode, number>>({ arcade: 0, learn: 0 });
+  const [menuDifficulty, setMenuDifficulty] = useState<Difficulty>(DEFAULT_DIFFICULTY);
+  const [bests, setBests] = useState<Record<Mode, Record<Difficulty, number>>>(emptyBests);
   const bestAtStart = useRef(0);
 
   // Load best scores from this browser.
   useEffect(() => {
     try {
-      const read = (mode: Mode) => {
-        const value = Number(window.localStorage.getItem(bestKey(mode)) ?? "0");
-        return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
-      };
-      setBests({ arcade: read("arcade"), learn: read("learn") });
+      const next = emptyBests();
+      for (const mode of MODES) {
+        for (const difficulty of DIFFICULTIES) {
+          next[mode][difficulty] = readScore(bestKey(mode, difficulty));
+        }
+        const legacy = readScore(legacyBestKey(mode));
+        if (legacy > next[mode].normal) {
+          next[mode].normal = legacy;
+          window.localStorage.setItem(bestKey(mode, "normal"), String(legacy));
+        }
+      }
+      setBests(next);
     } catch {
       // Storage can be blocked. Keep zeros.
     }
@@ -144,22 +176,26 @@ export default function WordQubeGame() {
   useEffect(() => {
     if (state.phase !== "over") return;
     const mode = state.mode;
+    const difficulty = state.difficulty;
     const finalScore = state.score;
     setBests((prev) => {
-      if (finalScore <= (prev[mode] ?? 0)) return prev;
-      const next = { ...prev, [mode]: finalScore };
+      if (finalScore <= (prev[mode][difficulty] ?? 0)) return prev;
+      const next = {
+        ...prev,
+        [mode]: { ...prev[mode], [difficulty]: finalScore },
+      };
       try {
-        window.localStorage.setItem(bestKey(mode), String(finalScore));
+        window.localStorage.setItem(bestKey(mode, difficulty), String(finalScore));
       } catch {
         // Ignore storage errors.
       }
       return next;
     });
-  }, [state.phase, state.mode, state.score]);
+  }, [state.phase, state.mode, state.difficulty, state.score]);
 
   const handleStart = () => {
-    bestAtStart.current = bests[menuMode] ?? 0;
-    setState(startGame(menuMode));
+    bestAtStart.current = bests[menuMode][menuDifficulty] ?? 0;
+    setState(startGame(menuMode, menuDifficulty));
   };
 
   const handleSelect = (rowId: number, index: number) => {
@@ -175,9 +211,8 @@ export default function WordQubeGame() {
   const handleResume = () => setState((s) => resumeGame(s));
   const handleRestart = () => {
     stopSpeaking();
-    const mode = state.mode;
-    bestAtStart.current = bests[mode] ?? 0;
-    setState((s) => startGame(s.mode));
+    bestAtStart.current = bests[state.mode][state.difficulty] ?? 0;
+    setState((s) => startGame(s.mode, s.difficulty));
   };
   const handleMenu = () => {
     stopSpeaking();
@@ -193,7 +228,7 @@ export default function WordQubeGame() {
           .map((i) => activeRow.letters[i])
           .filter((ch): ch is string => Boolean(ch))
       : [];
-  const bestForMode = bests[state.mode] ?? 0;
+  const bestForMode = bests[state.mode][state.difficulty] ?? 0;
   const front = frontRow(state);
   const parLabel = !front
     ? "Par: —"
@@ -206,7 +241,9 @@ export default function WordQubeGame() {
       {state.phase === "menu" ? (
         <StartScreen
           mode={menuMode}
+          difficulty={menuDifficulty}
           onModeChange={setMenuMode}
+          onDifficultyChange={setMenuDifficulty}
           bests={bests}
           onStart={handleStart}
         />
@@ -214,6 +251,7 @@ export default function WordQubeGame() {
         <>
           <Hud
             mode={state.mode}
+            difficulty={state.difficulty}
             level={state.level}
             score={state.score}
             best={bestForMode}
@@ -259,6 +297,7 @@ export default function WordQubeGame() {
           {state.phase === "over" ? (
             <GameOverScreen
               mode={state.mode}
+              difficulty={state.difficulty}
               score={state.score}
               level={state.level}
               best={bestForMode}

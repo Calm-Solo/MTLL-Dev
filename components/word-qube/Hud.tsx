@@ -5,11 +5,13 @@ import {
   MAX_INTEGRITY,
   MAX_RUNWAY,
   SLOW_CAP_PER_STEP_SECONDS,
+  type Difficulty,
   type Mode,
 } from "@/lib/word-qube/config";
 
 interface HudProps {
   mode: Mode;
+  difficulty: Difficulty;
   level: number;
   score: number;
   best: number;
@@ -24,6 +26,7 @@ interface HudProps {
 
 export default function Hud({
   mode,
+  difficulty,
   level,
   score,
   best,
@@ -44,7 +47,7 @@ export default function Hud({
     <div className="mb-2 w-full">
       <div className="mb-2 flex items-center justify-between">
         <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
-          {mode === "learn" ? "Learn mode" : "Arcade mode"}
+          {mode === "learn" ? "Learn" : "Arcade"} · {difficulty}
         </span>
         <button
           type="button"
