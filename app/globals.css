@@ -5,14 +5,14 @@
 :root {
   --background: #0b1020;
   --foreground: #e6f1ff;
-  --wq-cell: 50px;
-  --wq-gap: 8px;
+  --wq-cell: 42px;
+  --wq-gap: 6px;
 }
 
 @media (min-width: 640px) {
   :root {
-    --wq-cell: 64px;
-    --wq-gap: 10px;
+    --wq-cell: 56px;
+    --wq-gap: 8px;
   }
 }
 

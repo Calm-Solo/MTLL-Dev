@@ -5,10 +5,10 @@ export type CubeKind = "normal" | "advantage" | "keep";
 export type RowPattern = "plain" | "split" | "advantage" | "keep";
 
 export const COLUMNS = 5;
-export const BOARD_ROWS = 3; // starting runway; index 0 = platform edge
+export const BOARD_ROWS = 6; // starting runway; index 0 = platform edge
 export const START_RUNWAY = BOARD_ROWS;
-export const MAX_RUNWAY = 4;
-export const STARTING_ROWS = 2;
+export const MAX_RUNWAY = 8;
+export const STARTING_ROWS = 4;
 
 export const MIN_WORD_LENGTH = 3;
 export const MAX_WORD_LENGTH = COLUMNS;

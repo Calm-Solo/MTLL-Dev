@@ -22,6 +22,7 @@ export default function StartScreen({
       </p>
       <p className="mx-auto mt-2 max-w-md text-sm text-slate-300 sm:mt-3 sm:text-base">
         Make a word from one letter row. Clear rows before they reach the platform edge.
+        The platform is 6 rows deep, and clean play can stretch it to 8.
       </p>
 
       <div

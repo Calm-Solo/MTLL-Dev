@@ -263,31 +263,34 @@ function growRunway(state: GameState): { board: (Row | null)[]; runway: number }
 }
 
 function applyMistake(state: GameState): {
-  board: (Row | null)[];
   runway: number;
   integrity: number;
   over: boolean;
+  shrunk: boolean;
   parts: string[];
 } {
   if (state.runway > START_RUNWAY) {
-    const runway = state.runway - 1;
     return {
-      board: state.board.slice(0, runway),
-      runway,
+      runway: state.runway - 1,
       integrity: state.integrity,
       over: false,
+      shrunk: true,
       parts: ["Runway -1"],
     };
   }
 
   const integrity = state.integrity - 1;
   return {
-    board: state.board,
     runway: state.runway,
     integrity,
     over: integrity <= 0,
+    shrunk: false,
     parts: ["-1 shield"],
   };
+}
+
+function shrinkBoard(board: (Row | null)[], runway: number): (Row | null)[] {
+  return board.slice(0, runway);
 }
 
 function applySlow(state: GameState, slowAdd: number): {
@@ -398,12 +401,13 @@ export function advanceStep(state: GameState): GameState {
   let next: GameState = { ...state, flash: null };
   const front = state.board[0];
   const missedPlayable = Boolean(front && playableCount(front) > 0);
+  let shrunk = false;
 
   if (missedPlayable) {
     const mistake = applyMistake(next);
+    shrunk = mistake.shrunk;
     next = {
       ...next,
-      board: mistake.board,
       runway: mistake.runway,
       integrity: mistake.integrity,
       combo: 0,
@@ -434,13 +438,28 @@ export function advanceStep(state: GameState): GameState {
   }
 
   const runway = next.runway;
-  const spawned = spawnRow(next, next.nextRowId);
   const board: (Row | null)[] = [];
-  for (let i = 0; i < runway - 1; i++) {
-    const row = next.board[i + 1] ?? null;
+  for (let i = 1; i < state.board.length; i++) {
+    const row = next.board[i] ?? null;
     board.push(row ? { ...row, steps: row.steps + 1 } : null);
   }
-  board.push(spawned.row);
+
+  let spawnedNote: string | null = null;
+  let seenAdvantage = next.seenAdvantage;
+  let seenKeep = next.seenKeep;
+  let nextRowId = next.nextRowId;
+
+  if (shrunk) {
+    // The extra back slot is the lost runway. Keep the rows that shifted forward.
+    while (board.length > runway) board.pop();
+  } else {
+    const spawned = spawnRow(next, next.nextRowId);
+    board.push(spawned.row);
+    spawnedNote = spawned.note;
+    seenAdvantage = spawned.seenAdvantage;
+    seenKeep = spawned.seenKeep;
+    nextRowId = next.nextRowId + 1;
+  }
 
   const selection =
     next.selection && board.some((r) => r !== null && r.id === next.selection!.rowId)
@@ -450,15 +469,16 @@ export function advanceStep(state: GameState): GameState {
   return {
     ...next,
     board,
-    nextRowId: next.nextRowId + 1,
+    runway,
+    nextRowId,
     timer: next.stepTime,
     stepSlowBonus: 0,
     selection,
     hint: null,
-    seenAdvantage: spawned.seenAdvantage,
-    seenKeep: spawned.seenKeep,
-    message: spawned.note ?? next.message,
-    messageKind: spawned.note ? "info" : next.messageKind,
+    seenAdvantage,
+    seenKeep,
+    message: spawnedNote ?? next.message,
+    messageKind: spawnedNote ? "info" : next.messageKind,
   };
 }
 
@@ -641,10 +661,13 @@ export function submitWord(state: GameState): GameState {
   if (!usedKeep) return scored;
 
   const mistake = applyMistake(scored);
+  const boardAfterMistake = mistake.shrunk
+    ? shrinkBoard(scored.board, mistake.runway)
+    : scored.board;
   if (mistake.over) {
     return {
       ...scored,
-      board: mistake.board,
+      board: boardAfterMistake,
       runway: mistake.runway,
       integrity: 0,
       combo: 0,
@@ -660,7 +683,7 @@ export function submitWord(state: GameState): GameState {
 
   return {
     ...scored,
-    board: mistake.board,
+    board: boardAfterMistake,
     runway: mistake.runway,
     integrity: mistake.integrity,
     combo: 0,

@@ -30,6 +30,7 @@ import {
   SLOW_PER_WORD_SECONDS,
   START_INTEGRITY,
   START_RUNWAY,
+  STARTING_ROWS,
   getLevelConfig,
   type CubeKind,
 } from "../lib/word-qube/config";
@@ -54,16 +55,23 @@ function check(name: string, fn: () => void) {
   console.log("ok -", name);
 }
 
+function padBoard(rows: Array<GameState["board"][number]>, runway = START_RUNWAY): GameState["board"] {
+  const board = Array.from({ length: runway }, () => null) as GameState["board"];
+  rows.forEach((row, i) => {
+    board[i] = row;
+  });
+  return board;
+}
+
 function withBoard(
   letters: string[][],
   overrides: Partial<GameState> = {},
   kinds?: CubeKind[][]
 ): GameState {
   const base = startGame("arcade", mulberry32(7));
-  const board = Array.from({ length: BOARD_ROWS }, () => null) as GameState["board"];
-  letters.forEach((row, i) => {
-    board[i] = makeRow(100 + i, row, { kinds: kinds?.[i] });
-  });
+  const board = padBoard(
+    letters.map((row, i) => makeRow(100 + i, row, { kinds: kinds?.[i] }))
+  );
   return {
     ...base,
     phase: "playing",
@@ -147,8 +155,16 @@ check("menu -> start -> playing", () => {
   assert.equal(s.integrity, START_INTEGRITY);
   assert.equal(s.runway, START_RUNWAY);
   assert.equal(s.hintsLeft, 3);
+  assert.equal(s.board.length, START_RUNWAY);
   assert.equal(s.board[BOARD_ROWS - 1] !== null, true, "first row starts at the back");
-  assert.equal(s.board[BOARD_ROWS - 2] !== null, true, "opening board shows two rows");
+  for (let i = 0; i < STARTING_ROWS; i++) {
+    assert.equal(
+      s.board[BOARD_ROWS - 1 - i] !== null,
+      true,
+      `opening board shows ${STARTING_ROWS} rows`
+    );
+  }
+  assert.equal(s.board[BOARD_ROWS - STARTING_ROWS - 1] ?? null, null);
   assert.equal(s.timer, getLevelConfig(1, "arcade").stepTime);
 });
 
@@ -256,7 +272,7 @@ check("combo multiplier rises and caps at x5", () => {
   for (let i = 0; i < rows.length; i++) {
     s = {
       ...s,
-      board: [makeRow(200 + i, rows[i]), null, null],
+      board: padBoard([makeRow(200 + i, rows[i])]),
     };
     const word = rows[i].slice(0, 3).join("");
     s = pickWord(s, 200 + i, word);
@@ -290,7 +306,7 @@ check("rows step to the edge; a missed row costs one shield", () => {
   let s = startGame("arcade", mulberry32(9));
   s = {
     ...s,
-    board: [makeRow(50, ["c", "a", "t", "s", "u"]), null, null],
+    board: padBoard([makeRow(50, ["c", "a", "t", "s", "u"])]),
     timer: 0.05,
   };
   const next = advanceStep(s);
@@ -305,7 +321,7 @@ check("losing the last shield ends the game", () => {
   s = {
     ...s,
     integrity: 1,
-    board: [makeRow(51, ["c", "a", "t", "s", "u"]), null, null],
+    board: padBoard([makeRow(51, ["c", "a", "t", "s", "u"])]),
     timer: 0.05,
   };
   const next = advanceStep(s);
@@ -336,7 +352,7 @@ check("level up after rowsToPass cleared rows; speed increases", () => {
   for (let i = 0; i < cfg.rowsToPass; i++) {
     s = {
       ...s,
-      board: [makeRow(300 + i, ["c", "a", "t", "s", "u"]), null, null],
+      board: padBoard([makeRow(300 + i, ["c", "a", "t", "s", "u"])]),
     };
     s = pickWord(s, 300 + i, "cat");
     s = submitWord(s);
@@ -396,7 +412,7 @@ check("clean perfect clear awards a bonus", () => {
   let s = withBoard([]);
   s = {
     ...s,
-    board: [null, makeRow(101, ["h", "o", "u", "s", "e"]), null],
+    board: padBoard([null, makeRow(101, ["h", "o", "u", "s", "e"])]),
   };
   s = pickWord(s, 101, "house");
   const next = submitWord(s);
@@ -409,13 +425,32 @@ check("a miss shrinks extra runway before costing a shield", () => {
   s = pickWord(s, 100, "house");
   s = submitWord(s);
   assert.equal(s.runway, START_RUNWAY + 1);
+  const kept = makeRow(81, ["d", "o", "g", "s", "x"]);
   s = {
     ...s,
-    board: [makeRow(80, ["c", "a", "t", "s", "u"]), null, null, null],
+    board: padBoard(
+      [makeRow(80, ["c", "a", "t", "s", "u"]), kept, null, null, null, null, makeRow(82, ["r", "u", "n", "a", "b"])],
+      START_RUNWAY + 1
+    ),
+    runway: START_RUNWAY + 1,
   };
   const next = advanceStep(s);
   assert.equal(next.runway, START_RUNWAY);
+  assert.equal(next.board.length, START_RUNWAY);
   assert.equal(next.integrity, START_INTEGRITY + 1);
+  assert.equal(next.board[0]?.id, 81, "shifted row stays after runway shrink");
+  assert.equal(
+    next.board[START_RUNWAY - 1]?.id,
+    82,
+    "back row stays when extra runway is removed"
+  );
+});
+
+check("opening platform is longer than the old 3-row board", () => {
+  assert.ok(START_RUNWAY >= 6, "start runway should give more thinking time");
+  assert.ok(MAX_RUNWAY > START_RUNWAY, "perfect play can still grow the platform");
+  const s = startGame("learn", mulberry32(11));
+  assert.equal(s.board.filter((row) => row !== null).length, STARTING_ROWS);
 });
 
 check("hint shows a valid word for the front row and uses one hint", () => {

@@ -42,7 +42,7 @@ export default function Hud({
 
   return (
     <div className="mb-2 w-full">
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-2 flex items-center justify-between">
         <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
           {mode === "learn" ? "Learn mode" : "Arcade mode"}
         </span>
@@ -90,7 +90,7 @@ export default function Hud({
           {Array.from({ length: MAX_RUNWAY }, (_, i) => (
             <span
               key={i}
-              className={`h-2.5 w-3 rounded-sm ${
+              className={`h-2.5 w-2.5 rounded-sm sm:w-3 ${
                 i < runway ? "bg-sky-400" : "bg-slate-700"
               }`}
             />

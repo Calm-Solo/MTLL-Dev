@@ -202,7 +202,7 @@ export default function WordQubeGame() {
       : "Par: at edge";
 
   return (
-    <section className="relative w-full max-w-xl rounded-3xl border border-slate-700/70 bg-slate-900/75 p-4 shadow-2xl backdrop-blur sm:p-6">
+    <section className="relative w-full max-w-xl rounded-3xl border border-slate-700/70 bg-slate-900/75 p-3 shadow-2xl backdrop-blur sm:p-5">
       {state.phase === "menu" ? (
         <StartScreen
           mode={menuMode}

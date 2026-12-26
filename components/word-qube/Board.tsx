@@ -23,7 +23,7 @@ export default function Board({
   const rows = Math.max(board.length, 1);
 
   return (
-    <div className="wq-stage py-3">
+    <div className="wq-stage py-2">
       <div
         className={`wq-board ${flash ? `wq-flash-${flash}` : ""}`}
         style={{ ["--wq-rows" as string]: String(rows) }}

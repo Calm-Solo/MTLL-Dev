@@ -46,7 +46,7 @@ export default function WordBuffer({
   const hasLetters = letters.length > 0;
 
   return (
-    <div className="mt-4 w-full">
+    <div className="mt-3 w-full">
       <div className="flex items-center justify-center gap-1.5 sm:gap-2">
         {slots.map((ch, i) => (
           <div
