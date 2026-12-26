@@ -22,6 +22,7 @@ interface LeaderboardPanelProps {
   initialDifficulty?: Difficulty;
   initialColumns?: number;
   compact?: boolean;
+  spacious?: boolean;
   refreshKey?: string | null;
 }
 
@@ -30,6 +31,7 @@ export default function LeaderboardPanel({
   initialDifficulty = DEFAULT_BOARD.difficulty,
   initialColumns = DEFAULT_BOARD.columns,
   compact = false,
+  spacious = false,
   refreshKey = null,
 }: LeaderboardPanelProps) {
   const [mode, setMode] = useState<Mode>(initialMode);
@@ -124,7 +126,11 @@ export default function LeaderboardPanel({
       ) : null}
 
       {entries.length > 0 ? (
-        <ol className="mt-2 max-h-40 space-y-1 overflow-y-auto text-xs">
+        <ol
+          className={`mt-2 space-y-1 overflow-y-auto text-xs ${
+            spacious ? "max-h-[min(28rem,60vh)]" : "max-h-40"
+          }`}
+        >
           {entries.map((entry) => (
             <li
               key={`${entry.rank}-${entry.displayName}-${entry.score}`}

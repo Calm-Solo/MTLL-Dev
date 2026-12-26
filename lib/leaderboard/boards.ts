@@ -45,3 +45,12 @@ export function boardLabel(mode: Mode, difficulty: Difficulty, columns: number) 
   const boardLabelText = columns === WIDE_COLUMNS ? "Wide 6" : "Classic 5";
   return `${modeLabel} · ${difficultyLabel} · ${boardLabelText}`;
 }
+
+export function leaderboardHref(mode: Mode, difficulty: Difficulty, columns: number) {
+  const params = new URLSearchParams({
+    mode,
+    difficulty,
+    columns: String(columns),
+  });
+  return `/leaderboard?${params.toString()}`;
+}

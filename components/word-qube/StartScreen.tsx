@@ -1,7 +1,7 @@
 "use client";
 
+import Link from "next/link";
 import AuthPanel, { type SessionUser } from "./AuthPanel";
-import LeaderboardPanel from "./LeaderboardPanel";
 import {
   DIFFICULTIES,
   COLUMNS,
@@ -11,6 +11,7 @@ import {
   type Difficulty,
   type Mode,
 } from "@/lib/word-qube/config";
+import { leaderboardHref } from "@/lib/leaderboard/boards";
 
 interface StartScreenProps {
   mode: Mode;
@@ -176,14 +177,12 @@ export default function StartScreen({
         Tip: you can also type letters. Enter submits. Backspace undoes.
       </p>
 
-      <div className="mt-3">
-        <LeaderboardPanel
-          initialMode={mode}
-          initialDifficulty={difficulty}
-          initialColumns={columns}
-          refreshKey={user?.id ?? "guest"}
-        />
-      </div>
+      <Link
+        href={leaderboardHref(mode, difficulty, columns)}
+        className="mt-3 inline-flex w-full max-w-xs items-center justify-center rounded-xl border border-slate-600 px-6 py-2.5 text-sm font-semibold uppercase tracking-wider text-slate-200 hover:bg-slate-800"
+      >
+        Leaderboard
+      </Link>
     </div>
   );
 }

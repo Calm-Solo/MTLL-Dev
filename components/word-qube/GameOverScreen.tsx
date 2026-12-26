@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import AuthPanel, { type SessionUser } from "./AuthPanel";
-import LeaderboardPanel from "./LeaderboardPanel";
 import type { Difficulty, Mode } from "@/lib/word-qube/config";
+import { leaderboardHref } from "@/lib/leaderboard/boards";
 
 interface GameOverScreenProps {
   mode: Mode;
@@ -130,16 +131,6 @@ export default function GameOverScreen({
           <AuthPanel user={user} signupOpen={signupOpen} onAuthChange={onAuthChange} />
         </div>
 
-        <div className="mt-3">
-          <LeaderboardPanel
-            compact
-            initialMode={mode}
-            initialDifficulty={difficulty}
-            initialColumns={columns}
-            refreshKey={scoreStatus}
-          />
-        </div>
-
         <div className="mt-4 flex flex-col gap-2">
           <button
             type="button"
@@ -148,6 +139,12 @@ export default function GameOverScreen({
           >
             Play again
           </button>
+          <Link
+            href={leaderboardHref(mode, difficulty, columns)}
+            className="rounded-xl border border-slate-600 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-800"
+          >
+            View leaderboard
+          </Link>
           <button
             type="button"
             onClick={onMenu}

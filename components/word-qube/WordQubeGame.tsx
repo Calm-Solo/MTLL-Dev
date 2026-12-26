@@ -7,6 +7,7 @@ import CubeLegend from "./CubeLegend";
 import GameOverScreen from "./GameOverScreen";
 import Hud from "./Hud";
 import PauseOverlay from "./PauseOverlay";
+import SiteHeader from "./SiteHeader";
 import StartScreen from "./StartScreen";
 import WordBuffer from "./WordBuffer";
 import type { SessionUser } from "./AuthPanel";
@@ -413,8 +414,10 @@ export default function WordQubeGame() {
   const rowsLeft = Math.max(0, levelCfg.rowsToPass - state.clearedRows);
 
   return (
-    <section className="relative w-full max-w-xl rounded-3xl border border-slate-700/70 bg-slate-900/75 p-3 shadow-2xl backdrop-blur sm:p-5">
-      {state.phase === "menu" ? (
+    <>
+      {state.phase === "menu" ? <SiteHeader /> : null}
+      <section className="relative w-full max-w-xl rounded-3xl border border-slate-700/70 bg-slate-900/75 p-3 shadow-2xl backdrop-blur sm:p-5">
+        {state.phase === "menu" ? (
         <StartScreen
           mode={menuMode}
           difficulty={menuDifficulty}
@@ -509,5 +512,6 @@ export default function WordQubeGame() {
         </>
       )}
     </section>
+    </>
   );
 }
