@@ -10,9 +10,10 @@ Output:
   ../../lib/word-qube/data/words.json
 
 Rules:
-  - Letters only, lowercase, 3 to 5 letters.
+  - Letters only, lowercase, 3 to 7 letters.
+  - Keep the existing 3-5 letter lists, then add 6-7 letter words for the wide board.
   - accept: words in the ESDB common list and in the frequency list, minus blocklist.
-  - common: the most frequent 1200 of accept, minus a short non-game list.
+  - common: the most frequent 3-5 letter accept words, plus extra 6-7 letter targets.
 """
 
 import json
@@ -23,9 +24,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent.parent / "lib" / "word-qube" / "data" / "words.json"
 
-MIN_LEN, MAX_LEN = 3, 5
+MIN_LEN, MAX_LEN = 3, 7
+CLASSIC_MAX_LEN = 5
 COMMON_SIZE = 900
+COMMON_WIDE_SIZE = 360
 FREQ_LIMIT = 25000  # accept words must be in the top N of the frequency list
+WIDE_FREQ_LIMIT = 40000
 
 # Words that are offensive, crude, or adult. Keep the game safe for children.
 BLOCK = set("""
@@ -48,6 +52,8 @@ sod sodded sodding spic spics spick spicks spik spiks
 tard tards tit tits titty twat twats
 vagina vaginas
 wang whore whores wank wanked wanking wanks
+asshole assholes porn porno naked suicide vaginal slutty
+pisser pissing shitted bitched snigger
 """.split())
 
 # Words that are valid but poor row targets for a children's game:
@@ -74,6 +80,13 @@ aah shh bleep yup gee gosh bravo thee thou thy aye madam doc sec per babe fella 
 
 # religion (keep the game neutral)
 lord holy pray bless amen devil demon curse faith gods
+
+# longer function words that are poor 6-7 letter targets
+because before should would could their there these those which while where after about other
+
+# longer violent or rude targets
+murder murders killing killed killer killers weapon weapons bloody attack battle victim destroy prison arrest
+charlie johnny
 """.split())
 
 def load_freq():
@@ -98,6 +111,12 @@ def load_scowl():
                     words.add(w)
     return words
 
+def load_existing():
+    if not OUT.exists():
+        return None
+    return json.loads(OUT.read_text(encoding="utf-8"))
+
+
 def main():
     freq = load_freq()
     scolw = load_scowl()
@@ -105,13 +124,32 @@ def main():
     # accept: real common words in the top of the frequency list
     by_freq = sorted(freq.items(), key=lambda kv: (-kv[1], kv[0]))
     top = [w for w, _ in by_freq[:FREQ_LIMIT]]
-    accept = sorted(scolw & set(top))
+    wide_top = [w for w, _ in by_freq[:WIDE_FREQ_LIMIT]]
+    built_accept = set(scolw & set(top))
+    built_wide_accept = {
+        w for w in scolw if len(w) > CLASSIC_MAX_LEN and w in set(wide_top)
+    }
 
-    # common: most frequent accept words, for row generation
-    common = [w for w in top if w in scolw and w not in NOT_COMMON][:COMMON_SIZE]
-    common_set = set(common)
+    existing = load_existing()
+    if existing:
+        classic_accept = [w for w in existing.get("accept", []) if len(w) <= CLASSIC_MAX_LEN]
+        classic_common = [w for w in existing.get("common", []) if len(w) <= CLASSIC_MAX_LEN]
+    else:
+        classic_accept = sorted(w for w in built_accept if len(w) <= CLASSIC_MAX_LEN)
+        classic_common = [
+            w for w in top if w in scolw and w not in NOT_COMMON and len(w) <= CLASSIC_MAX_LEN
+        ][:COMMON_SIZE]
+        classic_common = [w for w in classic_common if w in set(classic_accept)]
 
-    # extra guard: every common word must be in accept
+    wide_accept = sorted(built_wide_accept)
+    wide_common = [
+        w
+        for w in wide_top
+        if w in built_wide_accept and w not in NOT_COMMON
+    ][:COMMON_WIDE_SIZE]
+
+    accept = sorted(set(classic_accept) | set(wide_accept))
+    common = classic_common + [w for w in wide_common if w not in set(classic_common)]
     common = [w for w in common if w in set(accept)]
 
     data = {

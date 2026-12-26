@@ -16,6 +16,14 @@
   }
 }
 
+@media (max-width: 639px) {
+  .wq-board[style*="--wq-cols: 6"],
+  .wq-board[style*="--wq-cols: 7"] {
+    --wq-cell: 36px;
+    --wq-gap: 5px;
+  }
+}
+
 body {
   color: var(--foreground);
   background: var(--background);
@@ -36,7 +44,7 @@ body {
 
 .wq-board {
   position: relative;
-  width: calc(5 * var(--wq-cell) + 4 * var(--wq-gap));
+  width: calc(var(--wq-cols, 5) * var(--wq-cell) + (var(--wq-cols, 5) - 1) * var(--wq-gap));
   height: calc(var(--wq-rows, 3) * var(--wq-cell) + (var(--wq-rows, 3) - 1) * var(--wq-gap));
   transform: rotateX(22deg);
   transform-style: preserve-3d;
@@ -58,7 +66,22 @@ body {
 
 .wq-flash-perfect {
   border-color: rgba(250, 204, 21, 0.9);
-  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.4);
+  box-shadow:
+    0 0 0 2px rgba(250, 204, 21, 0.4),
+    0 0 28px rgba(250, 204, 21, 0.35);
+  animation: wq-runway 420ms ease-out;
+}
+
+@keyframes wq-runway {
+  0% {
+    filter: brightness(1);
+  }
+  40% {
+    filter: brightness(1.18);
+  }
+  100% {
+    filter: brightness(1);
+  }
 }
 
 .wq-flash-bad {
@@ -90,7 +113,27 @@ body {
   font-weight: 700;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
+  transition: background-color 120ms ease, box-shadow 120ms ease, transform 180ms ease;
+}
+
+.wq-cube-clear {
+  animation: wq-pop 280ms ease-out;
+}
+
+.wq-cube-pop {
+  animation: wq-pop 360ms ease-out;
+}
+
+@keyframes wq-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 .wq-adv-badge {

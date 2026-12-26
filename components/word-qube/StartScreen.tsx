@@ -2,8 +2,10 @@
 
 import {
   DIFFICULTIES,
+  COLUMNS,
   MAX_INTEGRITY,
   START_INTEGRITY,
+  WIDE_COLUMNS,
   type Difficulty,
   type Mode,
 } from "@/lib/word-qube/config";
@@ -11,8 +13,10 @@ import {
 interface StartScreenProps {
   mode: Mode;
   difficulty: Difficulty;
+  columns: number;
   onModeChange: (mode: Mode) => void;
   onDifficultyChange: (difficulty: Difficulty) => void;
+  onColumnsChange: (columns: number) => void;
   bests: Record<Mode, Record<Difficulty, number>>;
   onStart: () => void;
 }
@@ -26,8 +30,10 @@ const DIFFICULTY_NOTES: Record<Difficulty, string> = {
 export default function StartScreen({
   mode,
   difficulty,
+  columns,
   onModeChange,
   onDifficultyChange,
+  onColumnsChange,
   bests,
   onStart,
 }: StartScreenProps) {
@@ -36,7 +42,7 @@ export default function StartScreen({
       <p className="font-display text-3xl font-bold tracking-[0.1em] text-white sm:text-5xl">
         WORD<span className="text-cyan-400">QUBE</span>
       </p>
-      <p className="mx-auto mt-2 max-w-md text-sm text-slate-300 sm:mt-3 sm:text-base">
+      <p className="mx-auto mt-2 max-w-md text-xs text-slate-300 sm:mt-3 sm:text-base">
         Make a word from one letter row. Clear rows before they reach the platform edge.
         The platform is 6 rows deep, and clean play can stretch it to 8.
       </p>
@@ -91,14 +97,47 @@ export default function StartScreen({
         ))}
       </div>
 
+      <div
+        className="mt-2 grid grid-cols-2 gap-2 rounded-2xl border border-slate-700/60 bg-slate-900/60 p-1.5"
+        role="group"
+        aria-label="Board width"
+      >
+        <button
+          type="button"
+          onClick={() => onColumnsChange(COLUMNS)}
+          aria-pressed={columns === COLUMNS}
+          className={`rounded-xl px-2 py-2 text-center transition ${
+            columns === COLUMNS ? "bg-cyan-400/15 ring-1 ring-cyan-400/70" : "hover:bg-slate-800/70"
+          }`}
+        >
+          <span className={`block font-display text-xs font-bold uppercase tracking-wider ${columns === COLUMNS ? "text-cyan-300" : "text-slate-200"}`}>
+            Classic 5
+          </span>
+          <span className="mt-0.5 block text-[10px] text-slate-400">Default board</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onColumnsChange(WIDE_COLUMNS)}
+          aria-pressed={columns === WIDE_COLUMNS}
+          className={`rounded-xl px-2 py-2 text-center transition ${
+            columns === WIDE_COLUMNS ? "bg-cyan-400/15 ring-1 ring-cyan-400/70" : "hover:bg-slate-800/70"
+          }`}
+        >
+          <span className={`block font-display text-xs font-bold uppercase tracking-wider ${columns === WIDE_COLUMNS ? "text-cyan-300" : "text-slate-200"}`}>
+            Wide 6
+          </span>
+          <span className="mt-0.5 block text-[10px] text-slate-400">Two words can share a row</span>
+        </button>
+      </div>
+
       <ul className="mx-auto mt-3 max-w-sm space-y-1 text-left text-xs text-slate-300 sm:mt-4 sm:space-y-1.5 sm:text-sm">
         <li>• Tap letters from one row to make a word. 3 letters or more.</li>
         <li>• Letters stay on the row until you Dump leftovers or clear every cube.</li>
-        <li>• Use all 5 cubes for a perfect clear: +1 shield and extra runway.</li>
+        <li className="hidden sm:list-item">• Use every cube in the row for a perfect clear: +1 shield and extra runway.</li>
         <li>• Green Advantage cubes can clear the rest of a row after you use them.</li>
         <li>• Dark Keep cubes should stay. Using one costs a shield.</li>
-        <li>• Clear a row before it reaches the front for a Clean bonus.</li>
-        <li>
+        <li className="hidden sm:list-item">• Clear a row before it reaches the front for a Clean bonus.</li>
+        <li className="hidden sm:list-item">
           • A missed row shrinks extra runway first, then costs a shield ({START_INTEGRITY} to
           start, {MAX_INTEGRITY} max).
         </li>

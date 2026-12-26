@@ -2,16 +2,21 @@
 
 import { useEffect, useRef, useState } from "react";
 import Board from "./Board";
+import CoachOverlay from "./CoachOverlay";
+import CubeLegend from "./CubeLegend";
 import GameOverScreen from "./GameOverScreen";
 import Hud from "./Hud";
 import PauseOverlay from "./PauseOverlay";
 import StartScreen from "./StartScreen";
 import WordBuffer from "./WordBuffer";
+import { playTone, unlockAudio } from "@/lib/word-qube/audio";
 import {
+  COLUMNS,
   DEFAULT_DIFFICULTY,
   DIFFICULTIES,
   FLASH_DURATION_MS,
   HINT_DURATION_MS,
+  getLevelConfig,
   type Difficulty,
   type Mode,
 } from "@/lib/word-qube/config";
@@ -23,6 +28,7 @@ import {
   clearHint,
   clearSelection,
   createMenuState,
+  dismissCoach,
   dumpLeftovers,
   dumpableRow,
   frontRow,
@@ -62,8 +68,15 @@ export default function WordQubeGame() {
   );
   const [menuMode, setMenuMode] = useState<Mode>("arcade");
   const [menuDifficulty, setMenuDifficulty] = useState<Difficulty>(DEFAULT_DIFFICULTY);
+  const [menuColumns, setMenuColumns] = useState(COLUMNS);
   const [bests, setBests] = useState<Record<Mode, Record<Difficulty, number>>>(emptyBests);
   const bestAtStart = useRef(0);
+  const prevAudio = useRef({
+    wordCount: 0,
+    flash: null as GameState["flash"],
+    level: 1,
+    message: null as string | null,
+  });
 
   // Load best scores from this browser.
   useEffect(() => {
@@ -120,6 +133,14 @@ export default function WordQubeGame() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
 
+      if (state.coach) {
+        if (event.key === "Enter" || event.key === "Escape" || event.key === " ") {
+          event.preventDefault();
+          setState(dismissCoach);
+        }
+        return;
+      }
+
       if (event.key === "Escape") {
         setState((s) =>
           s.phase === "playing" ? pauseGame(s) : s.phase === "paused" ? resumeGame(s) : s
@@ -147,7 +168,7 @@ export default function WordQubeGame() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [state.phase]);
+  }, [state.phase, state.coach]);
 
   // Clear the hint highlight after a short time.
   useEffect(() => {
@@ -172,6 +193,31 @@ export default function WordQubeGame() {
     return () => stopSpeaking();
   }, [state.wordCount]);
 
+  // Play short tones for word, dump, miss, and level-up.
+  useEffect(() => {
+    const before = prevAudio.current;
+    prevAudio.current = {
+      wordCount: state.wordCount,
+      flash: state.flash,
+      level: state.level,
+      message: state.message,
+    };
+    if (state.phase === "menu") return;
+    if (state.wordCount > before.wordCount) {
+      playTone(state.flash === "perfect" ? "perfect" : "word");
+    } else if (state.flash === "perfect" && before.flash !== "perfect") {
+      playTone("perfect");
+    } else if (
+      state.message &&
+      state.message !== before.message &&
+      /dumped/i.test(state.message)
+    ) {
+      playTone("dump");
+    }
+    if (state.flash === "bad" && before.flash !== "bad") playTone("miss");
+    if (state.level > before.level) playTone("level");
+  }, [state]);
+
   // Save a new best score when the game ends.
   useEffect(() => {
     if (state.phase !== "over") return;
@@ -194,12 +240,19 @@ export default function WordQubeGame() {
   }, [state.phase, state.mode, state.difficulty, state.score]);
 
   const handleStart = () => {
+    unlockAudio();
     bestAtStart.current = bests[menuMode][menuDifficulty] ?? 0;
-    setState(startGame(menuMode, menuDifficulty));
+    setState(startGame(menuMode, menuDifficulty, Math.random, menuColumns));
   };
 
   const handleSelect = (rowId: number, index: number) => {
-    setState((s) => selectLetter(s, rowId, index));
+    setState((s) => {
+      const next = selectLetter(s, rowId, index);
+      if (next !== s && next.selection && next.selection.indices.length >= (s.selection?.indices.length ?? 0)) {
+        playTone("select");
+      }
+      return next;
+    });
   };
   const handleClear = () => setState((s) => clearSelection(s));
   const handleBackspace = () => setState((s) => backspaceSelection(s));
@@ -209,10 +262,12 @@ export default function WordQubeGame() {
   const handleAdvantage = () => setState((s) => triggerAdvantage(s));
   const handlePause = () => setState((s) => pauseGame(s));
   const handleResume = () => setState((s) => resumeGame(s));
+  const handleContinueCoach = () => setState((s) => dismissCoach(s));
   const handleRestart = () => {
     stopSpeaking();
+    unlockAudio();
     bestAtStart.current = bests[state.mode][state.difficulty] ?? 0;
-    setState((s) => startGame(s.mode, s.difficulty));
+    setState((s) => startGame(s.mode, s.difficulty, Math.random, s.columns));
   };
   const handleMenu = () => {
     stopSpeaking();
@@ -235,6 +290,8 @@ export default function WordQubeGame() {
     : front.index > 0
       ? "Par: Clean open"
       : "Par: at edge";
+  const levelCfg = getLevelConfig(state.level, state.mode, state.difficulty, state.columns);
+  const rowsLeft = Math.max(0, levelCfg.rowsToPass - state.clearedRows);
 
   return (
     <section className="relative w-full max-w-xl rounded-3xl border border-slate-700/70 bg-slate-900/75 p-3 shadow-2xl backdrop-blur sm:p-5">
@@ -242,8 +299,10 @@ export default function WordQubeGame() {
         <StartScreen
           mode={menuMode}
           difficulty={menuDifficulty}
+          columns={menuColumns}
           onModeChange={setMenuMode}
           onDifficultyChange={setMenuDifficulty}
+          onColumnsChange={setMenuColumns}
           bests={bests}
           onStart={handleStart}
         />
@@ -261,6 +320,7 @@ export default function WordQubeGame() {
             timer={state.timer}
             stepTime={state.stepTime}
             parLabel={parLabel}
+            rowsLeft={rowsLeft}
             onPause={handlePause}
           />
 
@@ -269,16 +329,20 @@ export default function WordQubeGame() {
             selection={state.selection}
             hint={state.hint}
             flash={state.flash}
-            disabled={state.phase !== "playing"}
+            disabled={state.phase !== "playing" || Boolean(state.coach)}
+            columns={state.columns}
             onSelect={handleSelect}
           />
 
+          <CubeLegend showAdvantage={state.seenAdvantage} showKeep={state.seenKeep} />
+
           <WordBuffer
             letters={selectionLetters}
+            columns={state.columns}
             mode={state.mode}
-            canSubmit={selectionLetters.length > 0}
-            canDump={dumpableRow(state) !== null}
-            canAdvantage={advantageRow(state) !== null}
+            canSubmit={selectionLetters.length > 0 && !state.coach}
+            canDump={dumpableRow(state) !== null && !state.coach}
+            canAdvantage={advantageRow(state) !== null && !state.coach}
             hintsLeft={state.hintsLeft}
             message={state.message}
             messageKind={state.messageKind}
@@ -289,6 +353,10 @@ export default function WordQubeGame() {
             onDump={handleDump}
             onAdvantage={handleAdvantage}
           />
+
+          {state.coach ? (
+            <CoachOverlay coach={state.coach} onContinue={handleContinueCoach} />
+          ) : null}
 
           {state.phase === "paused" ? (
             <PauseOverlay onResume={handleResume} onRestart={handleRestart} onMenu={handleMenu} />
@@ -302,6 +370,11 @@ export default function WordQubeGame() {
               level={state.level}
               best={bestForMode}
               isNewBest={state.score > bestAtStart.current && state.score > 0}
+              rowsCleared={state.totalCleared}
+              perfectClears={state.perfectClears}
+              bestCombo={state.bestCombo}
+              wordsSpelled={state.wordsSpelled}
+              keepAvoided={state.keepAvoided}
               onPlayAgain={handleRestart}
               onMenu={handleMenu}
             />

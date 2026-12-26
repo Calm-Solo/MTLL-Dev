@@ -9,6 +9,7 @@ interface BoardProps {
   hint: Hint | null;
   flash?: FlashKind;
   disabled?: boolean;
+  columns?: number;
   onSelect: (rowId: number, index: number) => void;
 }
 
@@ -18,6 +19,7 @@ export default function Board({
   hint,
   flash = null,
   disabled = false,
+  columns = 5,
   onSelect,
 }: BoardProps) {
   const rows = Math.max(board.length, 1);
@@ -26,7 +28,10 @@ export default function Board({
     <div className="wq-stage py-2">
       <div
         className={`wq-board ${flash ? `wq-flash-${flash}` : ""}`}
-        style={{ ["--wq-rows" as string]: String(rows) }}
+        style={{
+          ["--wq-rows" as string]: String(rows),
+          ["--wq-cols" as string]: String(columns),
+        }}
       >
         {board.map((row, rowIndex) => {
           if (!row) return null;
@@ -61,7 +66,9 @@ export default function Board({
                     aria-pressed={isSelected}
                     className={`wq-cube border ${look} ${
                       isHint ? "ring-4 ring-amber-300/80" : ""
-                    } ${row.advantageReady ? "ring-2 ring-emerald-300/70" : ""} active:translate-y-[2px] disabled:cursor-default`}
+                    } ${row.advantageReady ? "ring-2 ring-emerald-300/70" : ""} ${
+                      flash === "perfect" ? "wq-cube-pop" : flash === "good" ? "wq-cube-clear" : ""
+                    } active:translate-y-[2px] disabled:cursor-default`}
                   >
                     {letter.toUpperCase()}
                   </button>

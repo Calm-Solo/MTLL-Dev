@@ -9,7 +9,6 @@ import {
   MAX_COMBO_MULTIPLIER,
   MAX_INTEGRITY,
   MAX_RUNWAY,
-  MAX_WORD_LENGTH,
   MIN_WORD_LENGTH,
   POINTS_PER_LETTER,
   SLOW_CAP_PER_STEP_SECONDS,
@@ -19,6 +18,7 @@ import {
   START_RUNWAY,
   STARTING_ROWS,
   DEFAULT_DIFFICULTY,
+  COLUMNS,
   getLevelConfig,
   type CubeKind,
   type Difficulty,
@@ -31,6 +31,7 @@ import { bestHintForRow, isValidWord } from "./words";
 export type Phase = "menu" | "playing" | "paused" | "over";
 export type MessageKind = "info" | "good" | "bad";
 export type FlashKind = "good" | "bad" | "perfect" | null;
+export type CoachKind = "advantage" | "keep" | null;
 
 export interface Row {
   id: number;
@@ -78,7 +79,18 @@ export interface GameState {
   nextRowId: number;
   seenAdvantage: boolean;
   seenKeep: boolean;
+  coach: CoachKind;
+  columns: number;
+  wordsSpelled: string[];
+  keepAvoided: number;
+  totalCleared: number;
+  perfectClears: number;
+  bestCombo: number;
   rand: () => number;
+}
+
+function isActive(state: GameState): boolean {
+  return state.phase === "playing" && !state.coach;
 }
 
 function emptyBoard(runway: number = START_RUNWAY): (Row | null)[] {
@@ -105,8 +117,17 @@ export function makeRow(
   };
 }
 
-function spawnRow(state: GameState, id: number): { row: Row; seenAdvantage: boolean; seenKeep: boolean; note: string | null } {
-  const generated = generateRow(state.level, state.mode, state.rand);
+function spawnRow(
+  state: GameState,
+  id: number
+): {
+  row: Row;
+  seenAdvantage: boolean;
+  seenKeep: boolean;
+  note: string | null;
+  coach: CoachKind;
+} {
+  const generated = generateRow(state.level, state.mode, state.rand, state.columns);
   const row = makeRow(id, generated.letters, {
     kinds: generated.kinds,
     pattern: generated.pattern,
@@ -115,26 +136,34 @@ function spawnRow(state: GameState, id: number): { row: Row; seenAdvantage: bool
   let seenAdvantage = state.seenAdvantage;
   let seenKeep = state.seenKeep;
   let note: string | null = null;
+  let coach: CoachKind = state.coach;
 
   if (state.mode === "learn") {
     if (!seenAdvantage && row.kinds.includes("advantage")) {
       seenAdvantage = true;
+      coach = "advantage";
       note = "Green Advantage cube: use it in a word, then trigger Advantage.";
     } else if (!seenKeep && row.kinds.includes("keep")) {
       seenKeep = true;
+      coach = "keep";
       note = "Dark Keep cube: leave it on the row. Using it costs a shield.";
     }
   }
 
-  return { row, seenAdvantage, seenKeep, note };
+  return { row, seenAdvantage, seenKeep, note, coach };
+}
+
+function keepCount(row: Row): number {
+  return row.kinds.filter((kind) => kind === "keep").length;
 }
 
 export function createMenuState(
   mode: Mode = "arcade",
   difficulty: Difficulty = DEFAULT_DIFFICULTY,
-  rand: () => number = Math.random
+  rand: () => number = Math.random,
+  columns: number = COLUMNS
 ): GameState {
-  const cfg = getLevelConfig(1, mode, difficulty);
+  const cfg = getLevelConfig(1, mode, difficulty, columns);
   return {
     phase: "menu",
     mode,
@@ -160,6 +189,13 @@ export function createMenuState(
     nextRowId: 1,
     seenAdvantage: false,
     seenKeep: false,
+    coach: null,
+    columns,
+    wordsSpelled: [],
+    keepAvoided: 0,
+    totalCleared: 0,
+    perfectClears: 0,
+    bestCombo: 0,
     rand,
   };
 }
@@ -167,25 +203,28 @@ export function createMenuState(
 export function startGame(
   mode: Mode,
   difficulty: Difficulty = DEFAULT_DIFFICULTY,
-  rand: () => number = Math.random
+  rand: () => number = Math.random,
+  columns: number = COLUMNS
 ): GameState {
-  const base = createMenuState(mode, difficulty, rand);
-  const cfg = getLevelConfig(1, mode, difficulty);
+  const base = createMenuState(mode, difficulty, rand, columns);
+  const cfg = getLevelConfig(1, mode, difficulty, columns);
   const board = emptyBoard(START_RUNWAY);
   let nextRowId = 1;
   let seenAdvantage = false;
   let seenKeep = false;
   let note: string | null = null;
+  let coach: CoachKind = null;
 
   const firstIndex = Math.max(0, START_RUNWAY - STARTING_ROWS);
   for (let i = START_RUNWAY - 1; i >= firstIndex; i--) {
     const spawned = spawnRow(
-      { ...base, seenAdvantage, seenKeep },
+      { ...base, seenAdvantage, seenKeep, coach },
       nextRowId
     );
     board[i] = spawned.row;
     seenAdvantage = spawned.seenAdvantage;
     seenKeep = spawned.seenKeep;
+    coach = spawned.coach;
     if (spawned.note) note = spawned.note;
     nextRowId += 1;
   }
@@ -199,17 +238,23 @@ export function startGame(
     nextRowId,
     seenAdvantage,
     seenKeep,
+    coach,
     message: note,
     messageKind: note ? "info" : "info",
   };
 }
 
 export function backToMenu(state: GameState): GameState {
-  return createMenuState(state.mode, state.difficulty, state.rand);
+  return createMenuState(state.mode, state.difficulty, state.rand, state.columns);
 }
 
 export function pauseGame(state: GameState): GameState {
-  return state.phase === "playing" ? { ...state, phase: "paused" } : state;
+  return state.phase === "playing" && !state.coach ? { ...state, phase: "paused" } : state;
+}
+
+export function dismissCoach(state: GameState): GameState {
+  if (!state.coach) return state;
+  return { ...state, coach: null };
 }
 
 export function resumeGame(state: GameState): GameState {
@@ -351,7 +396,7 @@ function finishClear(
     if (grown.runway > state.runway) parts.push("Runway +1");
   }
 
-  const levelBefore = getLevelConfig(state.level, state.mode, state.difficulty);
+  const levelBefore = getLevelConfig(state.level, state.mode, state.difficulty, state.columns);
   let level = state.level;
   let stepTime = state.stepTime;
   let timer = state.timer;
@@ -363,7 +408,7 @@ function finishClear(
   if (clearedRows >= levelBefore.rowsToPass) {
     level += 1;
     clearedRows = 0;
-    const cfg = getLevelConfig(level, state.mode, state.difficulty);
+    const cfg = getLevelConfig(level, state.mode, state.difficulty, state.columns);
     stepTime = cfg.stepTime;
     timer = cfg.stepTime;
     stepSlowBonus = 0;
@@ -389,6 +434,9 @@ function finishClear(
     hintsLeft,
     selection: null,
     hint: null,
+    totalCleared: state.totalCleared + 1,
+    perfectClears: state.perfectClears + (perfect ? 1 : 0),
+    bestCombo: Math.max(state.bestCombo, state.combo),
     message: parts.join(" · "),
     messageKind: "good",
     flash: perfect ? "perfect" : "good",
@@ -397,7 +445,7 @@ function finishClear(
 
 // Advance the step timer by dt seconds. When the timer ends, move all rows one step.
 export function tick(state: GameState, dtSeconds: number): GameState {
-  if (state.phase !== "playing") return state;
+  if (!isActive(state)) return state;
   const dt = Math.max(0, dtSeconds);
   if (state.timer - dt > 0) {
     return { ...state, timer: state.timer - dt };
@@ -411,6 +459,9 @@ export function advanceStep(state: GameState): GameState {
   const front = state.board[0];
   const missedPlayable = Boolean(front && playableCount(front) > 0);
   let shrunk = false;
+
+  let keepAvoided = next.keepAvoided;
+  if (front && playableCount(front) === 0) keepAvoided += keepCount(front);
 
   if (missedPlayable) {
     const mistake = applyMistake(next);
@@ -457,6 +508,7 @@ export function advanceStep(state: GameState): GameState {
   let seenAdvantage = next.seenAdvantage;
   let seenKeep = next.seenKeep;
   let nextRowId = next.nextRowId;
+  let coach = next.coach;
 
   if (shrunk) {
     // The extra back slot is the lost runway. Keep the rows that shifted forward.
@@ -467,6 +519,7 @@ export function advanceStep(state: GameState): GameState {
     spawnedNote = spawned.note;
     seenAdvantage = spawned.seenAdvantage;
     seenKeep = spawned.seenKeep;
+    coach = spawned.coach;
     nextRowId = next.nextRowId + 1;
   }
 
@@ -486,6 +539,8 @@ export function advanceStep(state: GameState): GameState {
     hint: null,
     seenAdvantage,
     seenKeep,
+    coach,
+    keepAvoided,
     message: spawnedNote ?? next.message,
     messageKind: spawnedNote ? "info" : next.messageKind,
   };
@@ -493,7 +548,7 @@ export function advanceStep(state: GameState): GameState {
 
 // Tap or click one cube.
 export function selectLetter(state: GameState, rowId: number, index: number): GameState {
-  if (state.phase !== "playing") return state;
+  if (!isActive(state)) return state;
 
   const row = state.board.find((r) => r !== null && r.id === rowId);
   if (!row) return state;
@@ -511,7 +566,7 @@ export function selectLetter(state: GameState, rowId: number, index: number): Ga
       };
     }
 
-    if (state.selection.indices.length >= MAX_WORD_LENGTH) return state;
+    if (state.selection.indices.length >= state.columns) return state;
 
     return {
       ...state,
@@ -532,12 +587,12 @@ export function selectLetter(state: GameState, rowId: number, index: number): Ga
 // Keyboard input: pick the first unused cube with this letter.
 // If a row is already active, stay in that row. Else use the front-most row.
 export function selectLetterByChar(state: GameState, char: string): GameState {
-  if (state.phase !== "playing") return state;
+  if (!isActive(state)) return state;
   const ch = char.toLowerCase();
   if (!/^[a-z]$/.test(ch)) return state;
 
   if (state.selection) {
-    if (state.selection.indices.length >= MAX_WORD_LENGTH) return state;
+    if (state.selection.indices.length >= state.columns) return state;
     const row = state.board.find((r) => r !== null && r.id === state.selection!.rowId);
     if (!row) return state;
     const idx = row.letters.findIndex(
@@ -557,12 +612,12 @@ export function selectLetterByChar(state: GameState, char: string): GameState {
 }
 
 export function clearSelection(state: GameState): GameState {
-  if (state.phase !== "playing" || !state.selection) return state;
+  if (!isActive(state) || !state.selection) return state;
   return { ...state, selection: null };
 }
 
 export function backspaceSelection(state: GameState): GameState {
-  if (state.phase !== "playing" || !state.selection) return state;
+  if (!isActive(state) || !state.selection) return state;
   const indices = state.selection.indices.slice(0, -1);
   return {
     ...state,
@@ -571,7 +626,7 @@ export function backspaceSelection(state: GameState): GameState {
 }
 
 export function submitWord(state: GameState): GameState {
-  if (state.phase !== "playing" || !state.selection) return state;
+  if (!isActive(state) || !state.selection) return state;
 
   const { rowId, indices } = state.selection;
   const rowIndex = state.board.findIndex((r) => r !== null && r.id === rowId);
@@ -642,6 +697,8 @@ export function submitWord(state: GameState): GameState {
     combo: nextCombo,
     lastWord: word,
     wordCount: state.wordCount + 1,
+    wordsSpelled: [...state.wordsSpelled, word],
+    bestCombo: Math.max(state.bestCombo, nextCombo),
     selection: null,
     hint: null,
   };
@@ -649,7 +706,14 @@ export function submitWord(state: GameState): GameState {
   if (remainingLetters.length === 0) {
     scored = finishClear(scored, board, rowIndex, true, parts, usedAdvantage);
   } else if (onlyKeepLeft(leftoverRow)) {
-    scored = finishClear(scored, board, rowIndex, false, [...parts, "Keep cubes left"], false);
+    scored = finishClear(
+      { ...scored, keepAvoided: scored.keepAvoided + keepCount(leftoverRow) },
+      board,
+      rowIndex,
+      false,
+      [...parts, "Keep cubes left"],
+      false
+    );
   } else {
     board[rowIndex] = leftoverRow;
     const slowed = applySlow(scored, SLOW_PER_WORD_SECONDS);
@@ -703,7 +767,7 @@ export function submitWord(state: GameState): GameState {
 }
 
 export function dumpLeftovers(state: GameState, rowId?: number): GameState {
-  if (state.phase !== "playing") return state;
+  if (!isActive(state)) return state;
   const target = rowId
     ? state.board.find((r) => r !== null && r.id === rowId) ?? null
     : dumpableRow(state);
@@ -735,7 +799,14 @@ export function dumpLeftovers(state: GameState, rowId?: number): GameState {
   });
 
   if (onlyKeepLeft(leftover)) {
-    return finishClear(state, board, rowIndex, false, ["Dumped leftovers", "Keep cubes left"], false);
+    return finishClear(
+      { ...state, keepAvoided: state.keepAvoided + keepCount(leftover) },
+      board,
+      rowIndex,
+      false,
+      ["Dumped leftovers", "Keep cubes left"],
+      false
+    );
   }
 
   board[rowIndex] = leftover;
@@ -751,7 +822,7 @@ export function dumpLeftovers(state: GameState, rowId?: number): GameState {
 }
 
 export function triggerAdvantage(state: GameState, rowId?: number): GameState {
-  if (state.phase !== "playing") return state;
+  if (!isActive(state)) return state;
   const target = rowId
     ? state.board.find((r) => r !== null && r.id === rowId) ?? null
     : advantageRow(state);
@@ -761,7 +832,7 @@ export function triggerAdvantage(state: GameState, rowId?: number): GameState {
   if (rowIndex < 0) return state;
 
   return finishClear(
-    state,
+    { ...state, keepAvoided: state.keepAvoided + keepCount(target) },
     [...state.board],
     rowIndex,
     true,
@@ -772,7 +843,7 @@ export function triggerAdvantage(state: GameState, rowId?: number): GameState {
 
 // Learn mode only: show one valid word for the front-most row that has one.
 export function requestHint(state: GameState): GameState {
-  if (state.phase !== "playing" || state.mode !== "learn" || state.hintsLeft <= 0) {
+  if (!isActive(state) || state.mode !== "learn" || state.hintsLeft <= 0) {
     return state;
   }
 

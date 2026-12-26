@@ -22,23 +22,28 @@ export interface GeneratedRow {
 export function generateRow(
   level: number,
   mode: Mode,
-  rand: () => number = Math.random
+  rand: () => number = Math.random,
+  columns: number = COLUMNS
 ): GeneratedRow {
   const pattern = pickPattern(level, mode, rand);
   for (let attempt = 0; attempt < 24; attempt++) {
-    const row = buildPattern(pattern, level, mode, rand);
-    if (row && isPlayable(row)) return row;
+    const row = buildPattern(pattern, level, mode, rand, columns);
+    if (row && isPlayable(row, columns, level, mode)) return row;
   }
-  const fallback = buildPlain(level, mode, rand);
-  return fallback;
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const fallback = buildPlain(level, mode, rand, columns);
+    if (isPlayable(fallback, columns, level, mode)) return fallback;
+  }
+  return buildPlain(level, mode, rand, columns);
 }
 
 export function generateRowLetters(
   level: number,
   mode: Mode,
-  rand: () => number = Math.random
+  rand: () => number = Math.random,
+  columns: number = COLUMNS
 ): string[] {
-  return generateRow(level, mode, rand).letters;
+  return generateRow(level, mode, rand, columns).letters;
 }
 
 function pickPattern(level: number, mode: Mode, rand: () => number): RowPattern {
@@ -56,17 +61,23 @@ function buildPattern(
   pattern: RowPattern,
   level: number,
   mode: Mode,
-  rand: () => number
+  rand: () => number,
+  columns: number
 ): GeneratedRow | null {
-  if (pattern === "split") return buildSplit(level, mode, rand);
-  if (pattern === "advantage") return buildAdvantage(level, mode, rand);
-  if (pattern === "keep") return buildKeep(level, mode, rand);
-  return buildPlain(level, mode, rand);
+  if (pattern === "split") return buildSplit(level, mode, rand, columns);
+  if (pattern === "advantage") return buildAdvantage(level, mode, rand, columns);
+  if (pattern === "keep") return buildKeep(level, mode, rand, columns);
+  return buildPlain(level, mode, rand, columns);
 }
 
-function buildPlain(level: number, mode: Mode, rand: () => number): GeneratedRow {
-  const target = pickTarget(level, mode, rand);
-  const letters = placeWord(target, rand);
+function buildPlain(
+  level: number,
+  mode: Mode,
+  rand: () => number,
+  columns: number
+): GeneratedRow {
+  const target = pickTarget(level, mode, rand, columns);
+  const letters = placeWord(target, rand, columns);
   return {
     letters,
     kinds: letters.map(() => "normal" as const),
@@ -77,19 +88,22 @@ function buildPlain(level: number, mode: Mode, rand: () => number): GeneratedRow
 function buildSplit(
   level: number,
   mode: Mode,
-  rand: () => number
+  rand: () => number,
+  columns: number
 ): GeneratedRow | null {
-  const cfg = getLevelConfig(level, mode);
-  const pool = commonWordsForRange(cfg.minWordLength, Math.min(4, cfg.maxWordLength));
+  const cfg = getLevelConfig(level, mode, "normal", columns);
+  const splitMax = Math.min(columns > COLUMNS ? 3 : 4, cfg.maxWordLength);
+  const splitMin = columns > COLUMNS ? 3 : cfg.minWordLength;
+  const pool = commonWordsForRange(splitMin, splitMax);
   if (pool.length < 2) return null;
 
   const first = pool[Math.floor(rand() * pool.length)] ?? pool[0];
   for (let i = 0; i < 20; i++) {
     const second = pool[Math.floor(rand() * pool.length)] ?? pool[0];
     if (second === first) continue;
-    const merged = mergeWords(first, second);
-    if (!merged || merged.length > COLUMNS) continue;
-    const letters = fillToColumns(merged, rand);
+    const merged = mergeWords(first, second, columns);
+    if (!merged || merged.length > columns) continue;
+    const letters = fillToColumns(merged, rand, columns);
     shuffleInPlace(letters, rand);
     return {
       letters,
@@ -103,9 +117,10 @@ function buildSplit(
 function buildAdvantage(
   level: number,
   mode: Mode,
-  rand: () => number
+  rand: () => number,
+  columns: number
 ): GeneratedRow | null {
-  const plain = buildPlain(level, mode, rand);
+  const plain = buildPlain(level, mode, rand, columns);
   const words = findWordsInRow(plain.letters);
   const target = words.sort((a, b) => b.word.length - a.word.length)[0];
   if (!target || target.indices.length === 0) return null;
@@ -118,13 +133,14 @@ function buildAdvantage(
 function buildKeep(
   level: number,
   mode: Mode,
-  rand: () => number
+  rand: () => number,
+  columns: number
 ): GeneratedRow | null {
-  const cfg = getLevelConfig(level, mode);
+  const cfg = getLevelConfig(level, mode, "normal", columns);
   const pool = commonWordsForRange(cfg.minWordLength, Math.min(4, cfg.maxWordLength));
   if (pool.length === 0) return null;
   const target = pool[Math.floor(rand() * pool.length)] ?? pool[0];
-  const letters = placeWord(target, rand);
+  const letters = placeWord(target, rand, columns);
   const placed = findWordsInRow(letters).find((w) => w.word === target);
   const used = new Set(placed?.indices ?? []);
   const fillerIndexes = letters.map((_, i) => i).filter((i) => !used.has(i));
@@ -135,14 +151,21 @@ function buildKeep(
   return { letters, kinds, pattern: "keep" };
 }
 
-function isPlayable(row: GeneratedRow): boolean {
-  if (row.letters.length !== COLUMNS || row.kinds.length !== COLUMNS) return false;
-  if (row.pattern === "keep") return hasKeepSafeWord(row.letters, row.kinds);
-  return findWordsInRow(row.letters).length > 0;
+function isPlayable(row: GeneratedRow, columns: number, level: number, mode: Mode): boolean {
+  if (row.letters.length !== columns || row.kinds.length !== columns) return false;
+  const cfg = getLevelConfig(level, mode, "normal", columns);
+  const inRange = (letters: string[], kinds?: GeneratedRow["kinds"]) =>
+    findWordsInRow(letters, [], kinds).some(
+      (word) => word.word.length >= cfg.minWordLength && word.word.length <= cfg.maxWordLength
+    );
+  if (row.pattern === "keep") {
+    return hasKeepSafeWord(row.letters, row.kinds) && inRange(row.letters, row.kinds);
+  }
+  return inRange(row.letters);
 }
 
-function pickTarget(level: number, mode: Mode, rand: () => number): string {
-  const cfg = getLevelConfig(level, mode);
+function pickTarget(level: number, mode: Mode, rand: () => number, columns: number): string {
+  const cfg = getLevelConfig(level, mode, "normal", columns);
   const pool = commonWordsForRange(cfg.minWordLength, cfg.maxWordLength);
   if (pool.length === 0) {
     throw new Error("Word pool is empty for this level");
@@ -150,24 +173,24 @@ function pickTarget(level: number, mode: Mode, rand: () => number): string {
   return pool[Math.floor(rand() * pool.length)] ?? pool[0];
 }
 
-function placeWord(target: string, rand: () => number): string[] {
-  const targetLetters = target.slice(0, COLUMNS).split("");
-  const columns = Array.from({ length: COLUMNS }, (_, i) => i);
-  shuffleInPlace(columns, rand);
-  const chosen = columns.slice(0, targetLetters.length).sort((a, b) => a - b);
+function placeWord(target: string, rand: () => number, columns: number): string[] {
+  const targetLetters = target.slice(0, columns).split("");
+  const slots = Array.from({ length: columns }, (_, i) => i);
+  shuffleInPlace(slots, rand);
+  const chosen = slots.slice(0, targetLetters.length).sort((a, b) => a - b);
 
-  const cells: string[] = new Array(COLUMNS).fill("");
+  const cells: string[] = new Array(columns).fill("");
   targetLetters.forEach((letter, k) => {
     cells[chosen[k]] = letter;
   });
 
-  for (let i = 0; i < COLUMNS; i++) {
+  for (let i = 0; i < columns; i++) {
     if (!cells[i]) cells[i] = randomFillLetter(rand);
   }
   return cells;
 }
 
-function mergeWords(a: string, b: string): string[] | null {
+function mergeWords(a: string, b: string, columns: number): string[] | null {
   const counts = new Map<string, number>();
   for (const word of [a, b]) {
     const local = new Map<string, number>();
@@ -180,12 +203,12 @@ function mergeWords(a: string, b: string): string[] | null {
   counts.forEach((n, ch) => {
     for (let i = 0; i < n; i++) letters.push(ch);
   });
-  return letters.length <= COLUMNS ? letters : null;
+  return letters.length <= columns ? letters : null;
 }
 
-function fillToColumns(letters: string[], rand: () => number): string[] {
-  const cells = letters.slice(0, COLUMNS);
-  while (cells.length < COLUMNS) cells.push(randomFillLetter(rand));
+function fillToColumns(letters: string[], rand: () => number, columns: number): string[] {
+  const cells = letters.slice(0, columns);
+  while (cells.length < columns) cells.push(randomFillLetter(rand));
   return cells;
 }
 

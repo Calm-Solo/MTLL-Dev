@@ -8,14 +8,16 @@ export type RowPattern = "plain" | "split" | "advantage" | "keep";
 export const DEFAULT_DIFFICULTY: Difficulty = "normal";
 export const DIFFICULTIES: Difficulty[] = ["easy", "normal", "hard"];
 
-export const COLUMNS = 5;
+export const COLUMNS = 5; // default / classic board
+export const WIDE_COLUMNS = 6;
+export const MAX_COLUMNS = 7;
 export const BOARD_ROWS = 6; // starting runway; index 0 = platform edge
 export const START_RUNWAY = BOARD_ROWS;
 export const MAX_RUNWAY = 8;
 export const STARTING_ROWS = 4;
 
 export const MIN_WORD_LENGTH = 3;
-export const MAX_WORD_LENGTH = COLUMNS;
+export const MAX_WORD_LENGTH = MAX_COLUMNS;
 export const DUMP_MAX_LEFTOVERS = 2;
 
 export const MAX_INTEGRITY = 4;
@@ -65,7 +67,8 @@ const ROWS_TO_PASS = [6, 6, 8, 8];
 export function getLevelConfig(
   level: number,
   mode: Mode,
-  difficulty: Difficulty = DEFAULT_DIFFICULTY
+  difficulty: Difficulty = DEFAULT_DIFFICULTY,
+  columns: number = COLUMNS
 ): LevelConfig {
   const lvl = Math.max(1, Math.floor(level));
   const stepTimes = STEP_TIMES[difficulty];
@@ -86,17 +89,21 @@ export function getLevelConfig(
 
   const rowsToPass = lvl <= ROWS_TO_PASS.length ? ROWS_TO_PASS[lvl - 1] : 10;
 
+  const boardMax = Math.max(COLUMNS, Math.min(MAX_COLUMNS, Math.floor(columns)));
   let minWordLength = 3;
-  let maxWordLength = 5;
+  let maxWordLength = Math.min(5, boardMax);
   if (lvl <= 2) {
     minWordLength = 3;
-    maxWordLength = 4;
+    maxWordLength = Math.min(4, boardMax);
   } else if (lvl <= 4) {
     minWordLength = 3;
+    maxWordLength = Math.min(5, boardMax);
+  } else if (boardMax <= 5) {
+    minWordLength = 4;
     maxWordLength = 5;
   } else {
     minWordLength = 4;
-    maxWordLength = 5;
+    maxWordLength = boardMax;
   }
 
   return { stepTime, rowsToPass, minWordLength, maxWordLength };

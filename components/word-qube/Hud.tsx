@@ -21,6 +21,7 @@ interface HudProps {
   timer: number;
   stepTime: number;
   parLabel: string;
+  rowsLeft: number;
   onPause: () => void;
 }
 
@@ -36,6 +37,7 @@ export default function Hud({
   timer,
   stepTime,
   parLabel,
+  rowsLeft,
   onPause,
 }: HudProps) {
   const multiplier = Math.min(Math.max(combo, 1), MAX_COMBO_MULTIPLIER);
@@ -67,6 +69,9 @@ export default function Hud({
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-slate-700/60 bg-slate-900/60 px-3 py-2">
         <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">
           Level {level}
+        </span>
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+          {rowsLeft} left
         </span>
 
         <div

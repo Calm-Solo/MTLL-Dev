@@ -9,6 +9,11 @@ interface GameOverScreenProps {
   level: number;
   best: number;
   isNewBest: boolean;
+  rowsCleared: number;
+  perfectClears: number;
+  bestCombo: number;
+  wordsSpelled: string[];
+  keepAvoided: number;
   onPlayAgain: () => void;
   onMenu: () => void;
 }
@@ -20,9 +25,17 @@ export default function GameOverScreen({
   level,
   best,
   isNewBest,
+  rowsCleared,
+  perfectClears,
+  bestCombo,
+  wordsSpelled,
+  keepAvoided,
   onPlayAgain,
   onMenu,
 }: GameOverScreenProps) {
+  const uniqueWords = Array.from(new Set(wordsSpelled));
+  const longest = wordsSpelled.reduce((bestWord, word) => (word.length > bestWord.length ? word : bestWord), "");
+
   return (
     <div
       className="absolute inset-0 z-20 flex items-center justify-center rounded-3xl bg-slate-950/85 p-4 backdrop-blur-sm"
@@ -30,7 +43,7 @@ export default function GameOverScreen({
       aria-modal="true"
       aria-label="Game over"
     >
-      <div className="w-full max-w-xs rounded-2xl border border-slate-700 bg-slate-900 p-5 text-center shadow-2xl">
+      <div className="max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 text-center shadow-2xl">
         <h2 className="font-display text-xl font-bold uppercase tracking-widest text-white">
           Game over
         </h2>
@@ -49,7 +62,43 @@ export default function GameOverScreen({
           <div className="mt-0.5 text-xs text-slate-400">
             Best: <strong className="text-slate-100">{best}</strong>
           </div>
+          <div className="mt-2 grid grid-cols-3 gap-2 text-[11px] text-slate-400">
+            <div>
+              Rows
+              <strong className="mt-0.5 block text-slate-100">{rowsCleared}</strong>
+            </div>
+            <div>
+              Perfects
+              <strong className="mt-0.5 block text-slate-100">{perfectClears}</strong>
+            </div>
+            <div>
+              Best combo
+              <strong className="mt-0.5 block text-slate-100">x{Math.max(bestCombo, 1)}</strong>
+            </div>
+          </div>
         </div>
+
+        {mode === "learn" ? (
+          <div className="mt-3 rounded-xl border border-slate-700/70 bg-slate-950/60 px-3 py-3 text-left text-xs text-slate-300">
+            <p className="font-semibold uppercase tracking-wider text-slate-500">Learn recap</p>
+            <p className="mt-1">
+              Words spelled: <strong className="text-slate-100">{wordsSpelled.length}</strong>
+              {" · "}
+              Unique: <strong className="text-slate-100">{uniqueWords.length}</strong>
+            </p>
+            <p className="mt-0.5">
+              Longest: <strong className="text-slate-100">{longest ? longest.toUpperCase() : "—"}</strong>
+              {" · "}
+              Keep cubes avoided: <strong className="text-slate-100">{keepAvoided}</strong>
+            </p>
+            {uniqueWords.length > 0 ? (
+              <p className="mt-2 leading-relaxed text-slate-400">
+                {uniqueWords.slice(0, 12).map((word) => word.toUpperCase()).join(" · ")}
+                {uniqueWords.length > 12 ? " · …" : ""}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
 
         {isNewBest ? (
           <p className="mt-2 text-sm font-semibold text-emerald-300">New best score!</p>

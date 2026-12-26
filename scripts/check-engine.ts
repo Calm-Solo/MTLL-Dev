@@ -7,6 +7,7 @@ import {
   backspaceSelection,
   clearSelection,
   createMenuState,
+  dismissCoach,
   dumpLeftovers,
   makeRow,
   pauseGame,
@@ -31,6 +32,7 @@ import {
   START_INTEGRITY,
   START_RUNWAY,
   STARTING_ROWS,
+  WIDE_COLUMNS,
   getLevelConfig,
   type CubeKind,
   type Difficulty,
@@ -101,17 +103,21 @@ check("word data has common and accept lists", () => {
   assert.ok(wordData.accept.length >= 5000, "accept list should be large");
   const accept = new Set(wordData.accept);
   for (const w of wordData.common) {
-    assert.match(w, /^[a-z]{3,5}$/);
+    assert.match(w, /^[a-z]{3,7}$/);
     assert.ok(accept.has(w), `${w} must be accepted`);
   }
   for (const w of wordData.accept) {
-    assert.match(w, /^[a-z]{3,5}$/);
+    assert.match(w, /^[a-z]{3,7}$/);
   }
+  assert.ok(
+    wordData.common.some((w) => w.length >= 6),
+    "common list needs 6-7 letter words for the wide board"
+  );
 });
 
 check("word data has no blocked words", () => {
   const accept = new Set(wordData.accept);
-  for (const bad of ["fuck", "shit", "bitch", "cunt", "nigger", "piss", "dick", "slut"]) {
+  for (const bad of ["fuck", "shit", "bitch", "cunt", "nigger", "piss", "dick", "slut", "asshole"]) {
     assert.equal(accept.has(bad), false, `${bad} must not be in the list`);
   }
 });
@@ -505,6 +511,55 @@ check("difficulty sets opening speed and still speeds up by level", () => {
 check("generateRowLetters still returns five letters", () => {
   const row = generateRowLetters(1, "arcade", mulberry32(3));
   assert.equal(row.length, COLUMNS);
+});
+
+check("learn coach freezes play until Continue", () => {
+  let s = startGame("learn", "normal", mulberry32(31));
+  s = {
+    ...s,
+    coach: "advantage",
+    timer: 0.05,
+  };
+  const frozen = tick(s, 1);
+  assert.equal(frozen.timer, 0.05);
+  assert.equal(frozen.coach, "advantage");
+  assert.equal(pauseGame(s).phase, "playing");
+  const resumed = dismissCoach(s);
+  assert.equal(resumed.coach, null);
+  const after = tick(resumed, 0.01);
+  assert.ok(after.timer < 0.05);
+});
+
+check("valid words and keep-avoided counts are tracked", () => {
+  let s = withBoard(
+    [["c", "a", "t", "s", "k"]],
+    { mode: "learn" },
+    [["normal", "normal", "normal", "normal", "keep"]]
+  );
+  s = pickWord(s, 100, "cats");
+  const next = submitWord(s);
+  assert.deepEqual(next.wordsSpelled, ["cats"]);
+  assert.equal(next.keepAvoided, 1);
+  assert.equal(next.totalCleared, 1);
+});
+
+check("wide board generates six-letter rows", () => {
+  const rand = mulberry32(77);
+  for (let level = 1; level <= 6; level++) {
+    const cfg = getLevelConfig(level, "arcade", "normal", WIDE_COLUMNS);
+    assert.ok(cfg.maxWordLength <= WIDE_COLUMNS);
+    for (let i = 0; i < 40; i++) {
+      const generated = generateRow(level, "arcade", rand, WIDE_COLUMNS);
+      assert.equal(generated.letters.length, WIDE_COLUMNS);
+      assert.equal(generated.kinds.length, WIDE_COLUMNS);
+      assert.ok(findWordsInRow(generated.letters).length > 0);
+    }
+  }
+  const wide = startGame("arcade", "normal", mulberry32(8), WIDE_COLUMNS);
+  assert.equal(wide.columns, WIDE_COLUMNS);
+  assert.equal(wide.board.find((row) => row !== null)?.letters.length, WIDE_COLUMNS);
+  const classic = startGame("arcade", "normal", mulberry32(8));
+  assert.equal(classic.columns, COLUMNS);
 });
 
 console.log(`\n${passed} checks passed.`);

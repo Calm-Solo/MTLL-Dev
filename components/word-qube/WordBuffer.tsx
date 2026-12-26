@@ -1,10 +1,11 @@
 "use client";
 
-import { COLUMNS, type Mode } from "@/lib/word-qube/config";
+import { type Mode } from "@/lib/word-qube/config";
 import type { MessageKind } from "@/lib/word-qube/engine";
 
 interface WordBufferProps {
   letters: string[];
+  columns: number;
   mode: Mode;
   canSubmit: boolean;
   canDump: boolean;
@@ -28,6 +29,7 @@ const MESSAGE_COLORS: Record<MessageKind, string> = {
 
 export default function WordBuffer({
   letters,
+  columns,
   mode,
   canSubmit,
   canDump,
@@ -42,7 +44,7 @@ export default function WordBuffer({
   onDump,
   onAdvantage,
 }: WordBufferProps) {
-  const slots = Array.from({ length: COLUMNS }, (_, i) => letters[i] ?? "");
+  const slots = Array.from({ length: columns }, (_, i) => letters[i] ?? "");
   const hasLetters = letters.length > 0;
 
   return (
@@ -51,7 +53,9 @@ export default function WordBuffer({
         {slots.map((ch, i) => (
           <div
             key={i}
-            className={`flex h-11 w-9 items-center justify-center rounded-lg border text-lg font-bold sm:h-12 sm:w-10 ${
+            className={`flex h-11 items-center justify-center rounded-lg border text-lg font-bold sm:h-12 ${
+              columns > 5 ? "w-8 sm:w-9" : "w-9 sm:w-10"
+            } ${
               ch
                 ? "border-cyan-400/70 bg-cyan-400/10 text-cyan-200"
                 : "border-dashed border-slate-700 text-slate-600"

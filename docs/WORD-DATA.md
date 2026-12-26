@@ -2,9 +2,9 @@
 
 File in use: `lib/word-qube/data/words.json`
 
-- `common`: 900 words. Used by the row generator. Ranked by everyday frequency.
-- `accept`: 7,546 words. Used to check player words. Includes all `common` words.
-- Limits: lowercase A-Z only, 3 to 5 letters.
+- `common`: 1,260 words. 900 classic 3-5 letter words, plus 360 extra 6-7 letter targets for the wide board. Used by the row generator. Ranked by everyday frequency.
+- `accept`: 19,781 words. The classic 7,546 3-5 letter words, plus 6-7 letter words. Used to check player words. Includes all `common` words.
+- Limits: lowercase A-Z only, 3 to 7 letters. Classic 5-column play still uses 3-5 letter targets.
 
 ## How the list is built
 
@@ -16,11 +16,11 @@ Script: `scripts/worddata/build_words.py`
 2. Download the English frequency list (2018) from hermitdave/FrequencyWords:
    `https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/en/en_full.txt`
    (Delete this 20 MB file after the build. Download again to rebuild.)
-3. Keep only lowercase 3-5 letter words in both lists.
+3. Keep only lowercase 3-7 letter words in both lists. The existing 3-5 letter lists stay in place, then 6-7 letter words are added.
 4. Remove a blocklist of offensive, crude, adult, violent, and rude words, plus
    names, slang, and grammar/filler words for `common`.
-5. `accept` = words in both lists and in the top 25,000 by frequency.
-6. `common` = the 900 most frequent remaining `common` words (generator targets).
+5. `accept` = 3-5 letter words in both lists and in the top 25,000 by frequency, plus 6-7 letter words in both lists and in the top 40,000 by frequency.
+6. `common` = the 900 most frequent remaining 3-5 letter words, plus the 360 most frequent remaining 6-7 letter words (generator targets).
 
 To rebuild: download the two input files into `scripts/worddata/`, then run
 `python scripts/worddata/build_words.py` from the project root.
