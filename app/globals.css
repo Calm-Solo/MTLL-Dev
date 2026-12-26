@@ -37,7 +37,7 @@ body {
 .wq-board {
   position: relative;
   width: calc(5 * var(--wq-cell) + 4 * var(--wq-gap));
-  height: calc(3 * var(--wq-cell) + 2 * var(--wq-gap));
+  height: calc(var(--wq-rows, 3) * var(--wq-cell) + (var(--wq-rows, 3) - 1) * var(--wq-gap));
   transform: rotateX(22deg);
   transform-style: preserve-3d;
   margin: 0 auto;
@@ -48,6 +48,22 @@ body {
   box-shadow:
     0 24px 40px -18px rgba(2, 6, 23, 0.9),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition: height 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.wq-flash-good {
+  border-color: rgba(52, 211, 153, 0.8);
+  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.35);
+}
+
+.wq-flash-perfect {
+  border-color: rgba(250, 204, 21, 0.9);
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.4);
+}
+
+.wq-flash-bad {
+  border-color: rgba(251, 113, 133, 0.9);
+  box-shadow: 0 0 0 2px rgba(251, 113, 133, 0.4);
 }
 
 .wq-row {
@@ -75,6 +91,19 @@ body {
   user-select: none;
   -webkit-tap-highlight-color: transparent;
   transition: background-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
+}
+
+.wq-adv-badge {
+  position: absolute;
+  right: 0;
+  top: -10px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.9);
+  color: #022c22;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 1px 6px;
 }
 
 .wq-edge {

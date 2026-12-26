@@ -7,13 +7,18 @@ import Hud from "./Hud";
 import PauseOverlay from "./PauseOverlay";
 import StartScreen from "./StartScreen";
 import WordBuffer from "./WordBuffer";
-import { HINT_DURATION_MS, type Mode } from "@/lib/word-qube/config";
+import { FLASH_DURATION_MS, HINT_DURATION_MS, type Mode } from "@/lib/word-qube/config";
 import {
+  advantageRow,
   backToMenu,
   backspaceSelection,
+  clearFlash,
   clearHint,
   clearSelection,
   createMenuState,
+  dumpLeftovers,
+  dumpableRow,
+  frontRow,
   pauseGame,
   requestHint,
   resumeGame,
@@ -22,6 +27,7 @@ import {
   startGame,
   submitWord,
   tick,
+  triggerAdvantage,
   type GameState,
 } from "@/lib/word-qube/engine";
 import { speakWord, stopSpeaking } from "@/lib/word-qube/speech";
@@ -118,6 +124,13 @@ export default function WordQubeGame() {
     return () => window.clearTimeout(timer);
   }, [state.hint]);
 
+  // Clear the board flash after a short time.
+  useEffect(() => {
+    if (!state.flash) return;
+    const timer = window.setTimeout(() => setState((s) => clearFlash(s)), FLASH_DURATION_MS);
+    return () => window.clearTimeout(timer);
+  }, [state.flash]);
+
   // Learn mode: read each valid word aloud.
   useEffect(() => {
     if (state.wordCount === 0) return;
@@ -156,6 +169,8 @@ export default function WordQubeGame() {
   const handleBackspace = () => setState((s) => backspaceSelection(s));
   const handleSubmit = () => setState((s) => submitWord(s));
   const handleHint = () => setState((s) => requestHint(s));
+  const handleDump = () => setState((s) => dumpLeftovers(s));
+  const handleAdvantage = () => setState((s) => triggerAdvantage(s));
   const handlePause = () => setState((s) => pauseGame(s));
   const handleResume = () => setState((s) => resumeGame(s));
   const handleRestart = () => {
@@ -179,6 +194,12 @@ export default function WordQubeGame() {
           .filter((ch): ch is string => Boolean(ch))
       : [];
   const bestForMode = bests[state.mode] ?? 0;
+  const front = frontRow(state);
+  const parLabel = !front
+    ? "Par: —"
+    : front.index > 0
+      ? "Par: Clean open"
+      : "Par: at edge";
 
   return (
     <section className="relative w-full max-w-xl rounded-3xl border border-slate-700/70 bg-slate-900/75 p-4 shadow-2xl backdrop-blur sm:p-6">
@@ -198,8 +219,10 @@ export default function WordQubeGame() {
             best={bestForMode}
             combo={state.combo}
             integrity={state.integrity}
+            runway={state.runway}
             timer={state.timer}
             stepTime={state.stepTime}
+            parLabel={parLabel}
             onPause={handlePause}
           />
 
@@ -207,6 +230,7 @@ export default function WordQubeGame() {
             board={state.board}
             selection={state.selection}
             hint={state.hint}
+            flash={state.flash}
             disabled={state.phase !== "playing"}
             onSelect={handleSelect}
           />
@@ -215,6 +239,8 @@ export default function WordQubeGame() {
             letters={selectionLetters}
             mode={state.mode}
             canSubmit={selectionLetters.length > 0}
+            canDump={dumpableRow(state) !== null}
+            canAdvantage={advantageRow(state) !== null}
             hintsLeft={state.hintsLeft}
             message={state.message}
             messageKind={state.messageKind}
@@ -222,6 +248,8 @@ export default function WordQubeGame() {
             onSubmit={handleSubmit}
             onHint={handleHint}
             onBackspace={handleBackspace}
+            onDump={handleDump}
+            onAdvantage={handleAdvantage}
           />
 
           {state.phase === "paused" ? (

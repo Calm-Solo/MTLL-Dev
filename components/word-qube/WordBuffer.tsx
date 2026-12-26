@@ -7,6 +7,8 @@ interface WordBufferProps {
   letters: string[];
   mode: Mode;
   canSubmit: boolean;
+  canDump: boolean;
+  canAdvantage: boolean;
   hintsLeft: number;
   message: string | null;
   messageKind: MessageKind;
@@ -14,6 +16,8 @@ interface WordBufferProps {
   onSubmit: () => void;
   onHint: () => void;
   onBackspace: () => void;
+  onDump: () => void;
+  onAdvantage: () => void;
 }
 
 const MESSAGE_COLORS: Record<MessageKind, string> = {
@@ -26,6 +30,8 @@ export default function WordBuffer({
   letters,
   mode,
   canSubmit,
+  canDump,
+  canAdvantage,
   hintsLeft,
   message,
   messageKind,
@@ -33,6 +39,8 @@ export default function WordBuffer({
   onSubmit,
   onHint,
   onBackspace,
+  onDump,
+  onAdvantage,
 }: WordBufferProps) {
   const slots = Array.from({ length: COLUMNS }, (_, i) => letters[i] ?? "");
   const hasLetters = letters.length > 0;
@@ -78,6 +86,22 @@ export default function WordBuffer({
           className="rounded-lg bg-cyan-400 px-5 py-2 text-sm font-bold uppercase tracking-wider text-slate-950 shadow-[0_5px_0_rgba(8,145,178,0.9)] hover:bg-cyan-300 active:translate-y-[2px] disabled:cursor-default disabled:opacity-40"
         >
           Submit
+        </button>
+        <button
+          type="button"
+          onClick={onDump}
+          disabled={!canDump}
+          className="rounded-lg border border-slate-500/70 bg-slate-800/80 px-3 py-2 text-sm font-semibold text-slate-200 hover:bg-slate-700 disabled:cursor-default disabled:opacity-40"
+        >
+          Dump
+        </button>
+        <button
+          type="button"
+          onClick={onAdvantage}
+          disabled={!canAdvantage}
+          className="rounded-lg border border-emerald-400/50 bg-emerald-400/10 px-3 py-2 text-sm font-semibold text-emerald-200 hover:bg-emerald-400/20 disabled:cursor-default disabled:opacity-40"
+        >
+          Advantage
         </button>
         {mode === "learn" ? (
           <button

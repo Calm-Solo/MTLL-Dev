@@ -1,31 +1,159 @@
-import { COLUMNS, FILL_LETTERS, getLevelConfig, type Mode } from "./config";
-import { commonWordsForRange } from "./words";
+import {
+  ADVANTAGE_START_LEVEL,
+  COLUMNS,
+  FILL_LETTERS,
+  KEEP_START_LEVEL,
+  getLevelConfig,
+  type CubeKind,
+  type Mode,
+  type RowPattern,
+} from "./config";
+import { commonWordsForRange, findWordsInRow, hasKeepSafeWord } from "./words";
+
+export interface GeneratedRow {
+  letters: string[];
+  kinds: CubeKind[];
+  pattern: RowPattern;
+}
 
 // Build one row of letters.
-// 1. Pick a real word from the level's common word pool.
-// 2. Place its letters in random columns.
-// 3. Fill the other cells with common letters.
-// The row always has at least one valid word (the target word).
+// Patterns: plain, split, advantage, keep.
+// Every row has at least one valid word. Keep rows also have a word that avoids Keep cubes.
+export function generateRow(
+  level: number,
+  mode: Mode,
+  rand: () => number = Math.random
+): GeneratedRow {
+  const pattern = pickPattern(level, mode, rand);
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const row = buildPattern(pattern, level, mode, rand);
+    if (row && isPlayable(row)) return row;
+  }
+  const fallback = buildPlain(level, mode, rand);
+  return fallback;
+}
+
 export function generateRowLetters(
   level: number,
   mode: Mode,
   rand: () => number = Math.random
 ): string[] {
+  return generateRow(level, mode, rand).letters;
+}
+
+function pickPattern(level: number, mode: Mode, rand: () => number): RowPattern {
+  const roll = rand();
+  const allowAdvantage = level >= ADVANTAGE_START_LEVEL;
+  const allowKeep = level >= KEEP_START_LEVEL && !(mode === "learn" && level <= 2);
+
+  if (allowKeep && roll < 0.2) return "keep";
+  if (allowAdvantage && roll < 0.45) return "advantage";
+  if (roll < 0.7) return "split";
+  return "plain";
+}
+
+function buildPattern(
+  pattern: RowPattern,
+  level: number,
+  mode: Mode,
+  rand: () => number
+): GeneratedRow | null {
+  if (pattern === "split") return buildSplit(level, mode, rand);
+  if (pattern === "advantage") return buildAdvantage(level, mode, rand);
+  if (pattern === "keep") return buildKeep(level, mode, rand);
+  return buildPlain(level, mode, rand);
+}
+
+function buildPlain(level: number, mode: Mode, rand: () => number): GeneratedRow {
+  const target = pickTarget(level, mode, rand);
+  const letters = placeWord(target, rand);
+  return {
+    letters,
+    kinds: letters.map(() => "normal" as const),
+    pattern: "plain",
+  };
+}
+
+function buildSplit(
+  level: number,
+  mode: Mode,
+  rand: () => number
+): GeneratedRow | null {
+  const cfg = getLevelConfig(level, mode);
+  const pool = commonWordsForRange(cfg.minWordLength, Math.min(4, cfg.maxWordLength));
+  if (pool.length < 2) return null;
+
+  const first = pool[Math.floor(rand() * pool.length)] ?? pool[0];
+  for (let i = 0; i < 20; i++) {
+    const second = pool[Math.floor(rand() * pool.length)] ?? pool[0];
+    if (second === first) continue;
+    const merged = mergeWords(first, second);
+    if (!merged || merged.length > COLUMNS) continue;
+    const letters = fillToColumns(merged, rand);
+    shuffleInPlace(letters, rand);
+    return {
+      letters,
+      kinds: letters.map(() => "normal" as const),
+      pattern: "split",
+    };
+  }
+  return null;
+}
+
+function buildAdvantage(
+  level: number,
+  mode: Mode,
+  rand: () => number
+): GeneratedRow | null {
+  const plain = buildPlain(level, mode, rand);
+  const words = findWordsInRow(plain.letters);
+  const target = words.sort((a, b) => b.word.length - a.word.length)[0];
+  if (!target || target.indices.length === 0) return null;
+  const mark = target.indices[Math.floor(rand() * target.indices.length)] ?? target.indices[0];
+  const kinds = plain.kinds.slice();
+  kinds[mark] = "advantage";
+  return { letters: plain.letters, kinds, pattern: "advantage" };
+}
+
+function buildKeep(
+  level: number,
+  mode: Mode,
+  rand: () => number
+): GeneratedRow | null {
+  const cfg = getLevelConfig(level, mode);
+  const pool = commonWordsForRange(cfg.minWordLength, Math.min(4, cfg.maxWordLength));
+  if (pool.length === 0) return null;
+  const target = pool[Math.floor(rand() * pool.length)] ?? pool[0];
+  const letters = placeWord(target, rand);
+  const placed = findWordsInRow(letters).find((w) => w.word === target);
+  const used = new Set(placed?.indices ?? []);
+  const fillerIndexes = letters.map((_, i) => i).filter((i) => !used.has(i));
+  if (fillerIndexes.length === 0) return null;
+  const keepIndex = fillerIndexes[Math.floor(rand() * fillerIndexes.length)] ?? fillerIndexes[0];
+  const kinds = letters.map((_, i) => (i === keepIndex ? "keep" : "normal")) as CubeKind[];
+  if (!hasKeepSafeWord(letters, kinds)) return null;
+  return { letters, kinds, pattern: "keep" };
+}
+
+function isPlayable(row: GeneratedRow): boolean {
+  if (row.letters.length !== COLUMNS || row.kinds.length !== COLUMNS) return false;
+  if (row.pattern === "keep") return hasKeepSafeWord(row.letters, row.kinds);
+  return findWordsInRow(row.letters).length > 0;
+}
+
+function pickTarget(level: number, mode: Mode, rand: () => number): string {
   const cfg = getLevelConfig(level, mode);
   const pool = commonWordsForRange(cfg.minWordLength, cfg.maxWordLength);
   if (pool.length === 0) {
     throw new Error("Word pool is empty for this level");
   }
+  return pool[Math.floor(rand() * pool.length)] ?? pool[0];
+}
 
-  const target = pool[Math.floor(rand() * pool.length)] ?? pool[0];
+function placeWord(target: string, rand: () => number): string[] {
   const targetLetters = target.slice(0, COLUMNS).split("");
-
-  // Shuffle the column indices and pick one column per target letter.
   const columns = Array.from({ length: COLUMNS }, (_, i) => i);
-  for (let i = columns.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1));
-    [columns[i], columns[j]] = [columns[j], columns[i]];
-  }
+  shuffleInPlace(columns, rand);
   const chosen = columns.slice(0, targetLetters.length).sort((a, b) => a - b);
 
   const cells: string[] = new Array(COLUMNS).fill("");
@@ -37,6 +165,35 @@ export function generateRowLetters(
     if (!cells[i]) cells[i] = randomFillLetter(rand);
   }
   return cells;
+}
+
+function mergeWords(a: string, b: string): string[] | null {
+  const counts = new Map<string, number>();
+  for (const word of [a, b]) {
+    const local = new Map<string, number>();
+    for (const ch of word) local.set(ch, (local.get(ch) ?? 0) + 1);
+    local.forEach((n, ch) => {
+      counts.set(ch, Math.max(counts.get(ch) ?? 0, n));
+    });
+  }
+  const letters: string[] = [];
+  counts.forEach((n, ch) => {
+    for (let i = 0; i < n; i++) letters.push(ch);
+  });
+  return letters.length <= COLUMNS ? letters : null;
+}
+
+function fillToColumns(letters: string[], rand: () => number): string[] {
+  const cells = letters.slice(0, COLUMNS);
+  while (cells.length < COLUMNS) cells.push(randomFillLetter(rand));
+  return cells;
+}
+
+function shuffleInPlace<T>(items: T[], rand: () => number) {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
 }
 
 function randomFillLetter(rand: () => number): string {

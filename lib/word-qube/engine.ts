@@ -2,10 +2,13 @@
 // No React, no DOM, no timers. Easy to test and easy to move.
 
 import {
-  BOARD_ROWS,
+  CLEAN_CLEAR_BONUS,
+  CLEAN_PERFECT_BONUS,
+  DUMP_MAX_LEFTOVERS,
   HINTS_PER_LEVEL,
   MAX_COMBO_MULTIPLIER,
   MAX_INTEGRITY,
+  MAX_RUNWAY,
   MAX_WORD_LENGTH,
   MIN_WORD_LENGTH,
   POINTS_PER_LETTER,
@@ -13,19 +16,28 @@ import {
   SLOW_PER_PERFECT_CLEAR_SECONDS,
   SLOW_PER_WORD_SECONDS,
   START_INTEGRITY,
+  START_RUNWAY,
+  STARTING_ROWS,
   getLevelConfig,
+  type CubeKind,
   type Mode,
+  type RowPattern,
 } from "./config";
-import { generateRowLetters } from "./generator";
+import { generateRow } from "./generator";
 import { bestHintForRow, isValidWord } from "./words";
 
 export type Phase = "menu" | "playing" | "paused" | "over";
 export type MessageKind = "info" | "good" | "bad";
+export type FlashKind = "good" | "bad" | "perfect" | null;
 
 export interface Row {
   id: number;
   letters: string[]; // cubes stay close together: no gaps inside this list
+  kinds: CubeKind[];
   used: string[]; // words already played on this row
+  steps: number; // steps this row has taken since it spawned
+  advantageReady: boolean;
+  pattern: RowPattern;
 }
 
 export interface Selection {
@@ -46,7 +58,8 @@ export interface GameState {
   score: number;
   combo: number; // consecutive valid words
   integrity: number; // platform segments left
-  clearedRows: number; // perfect clears in the current level
+  runway: number; // current board length
+  clearedRows: number; // cleared rows in the current level
   board: (Row | null)[]; // index 0 = platform edge, last = back
   timer: number; // seconds left in the current step
   stepTime: number; // base seconds per step for this level and mode
@@ -56,14 +69,61 @@ export interface GameState {
   hint: Hint | null;
   message: string | null;
   messageKind: MessageKind;
+  flash: FlashKind;
   lastWord: string | null;
   wordCount: number; // increments on each valid word (for read-aloud)
   nextRowId: number;
+  seenAdvantage: boolean;
+  seenKeep: boolean;
   rand: () => number;
 }
 
-function emptyBoard(): (Row | null)[] {
-  return new Array<Row | null>(BOARD_ROWS).fill(null);
+function emptyBoard(runway: number = START_RUNWAY): (Row | null)[] {
+  return new Array<Row | null>(runway).fill(null);
+}
+
+function normalKinds(count: number): CubeKind[] {
+  return Array.from({ length: count }, () => "normal");
+}
+
+export function makeRow(
+  id: number,
+  letters: string[],
+  extras: Partial<Row> = {}
+): Row {
+  return {
+    id,
+    letters,
+    kinds: extras.kinds ?? normalKinds(letters.length),
+    used: extras.used ?? [],
+    steps: extras.steps ?? 0,
+    advantageReady: extras.advantageReady ?? false,
+    pattern: extras.pattern ?? "plain",
+  };
+}
+
+function spawnRow(state: GameState, id: number): { row: Row; seenAdvantage: boolean; seenKeep: boolean; note: string | null } {
+  const generated = generateRow(state.level, state.mode, state.rand);
+  const row = makeRow(id, generated.letters, {
+    kinds: generated.kinds,
+    pattern: generated.pattern,
+  });
+
+  let seenAdvantage = state.seenAdvantage;
+  let seenKeep = state.seenKeep;
+  let note: string | null = null;
+
+  if (state.mode === "learn") {
+    if (!seenAdvantage && row.kinds.includes("advantage")) {
+      seenAdvantage = true;
+      note = "Green Advantage cube: use it in a word, then trigger Advantage.";
+    } else if (!seenKeep && row.kinds.includes("keep")) {
+      seenKeep = true;
+      note = "Dark Keep cube: leave it on the row. Using it costs a shield.";
+    }
+  }
+
+  return { row, seenAdvantage, seenKeep, note };
 }
 
 export function createMenuState(
@@ -78,6 +138,7 @@ export function createMenuState(
     score: 0,
     combo: 0,
     integrity: START_INTEGRITY,
+    runway: START_RUNWAY,
     clearedRows: 0,
     board: emptyBoard(),
     timer: cfg.stepTime,
@@ -88,9 +149,12 @@ export function createMenuState(
     hint: null,
     message: null,
     messageKind: "info",
+    flash: null,
     lastWord: null,
     wordCount: 0,
     nextRowId: 1,
+    seenAdvantage: false,
+    seenKeep: false,
     rand,
   };
 }
@@ -98,15 +162,36 @@ export function createMenuState(
 export function startGame(mode: Mode, rand: () => number = Math.random): GameState {
   const base = createMenuState(mode, rand);
   const cfg = getLevelConfig(1, mode);
-  const board = emptyBoard();
-  board[BOARD_ROWS - 1] = { id: 1, letters: generateRowLetters(1, mode, rand), used: [] };
+  const board = emptyBoard(START_RUNWAY);
+  let nextRowId = 1;
+  let seenAdvantage = false;
+  let seenKeep = false;
+  let note: string | null = null;
+
+  const firstIndex = Math.max(0, START_RUNWAY - STARTING_ROWS);
+  for (let i = START_RUNWAY - 1; i >= firstIndex; i--) {
+    const spawned = spawnRow(
+      { ...base, seenAdvantage, seenKeep },
+      nextRowId
+    );
+    board[i] = spawned.row;
+    seenAdvantage = spawned.seenAdvantage;
+    seenKeep = spawned.seenKeep;
+    if (spawned.note) note = spawned.note;
+    nextRowId += 1;
+  }
+
   return {
     ...base,
     phase: "playing",
     board,
     timer: cfg.stepTime,
     stepTime: cfg.stepTime,
-    nextRowId: 2,
+    nextRowId,
+    seenAdvantage,
+    seenKeep,
+    message: note,
+    messageKind: note ? "info" : "info",
   };
 }
 
@@ -122,6 +207,182 @@ export function resumeGame(state: GameState): GameState {
   return state.phase === "paused" ? { ...state, phase: "playing" } : state;
 }
 
+export function clearFlash(state: GameState): GameState {
+  if (!state.flash) return state;
+  return { ...state, flash: null };
+}
+
+export function playableCount(row: Row): number {
+  return row.kinds.filter((kind) => kind !== "keep").length;
+}
+
+export function canDumpRow(row: Row): boolean {
+  const playable = playableCount(row);
+  return playable > 0 && playable <= DUMP_MAX_LEFTOVERS;
+}
+
+export function dumpableRow(state: GameState): Row | null {
+  if (state.selection) {
+    const selected = state.board.find((r) => r !== null && r.id === state.selection!.rowId);
+    if (selected && canDumpRow(selected)) return selected;
+  }
+  for (const row of state.board) {
+    if (row && canDumpRow(row)) return row;
+  }
+  return null;
+}
+
+export function advantageRow(state: GameState): Row | null {
+  for (const row of state.board) {
+    if (row?.advantageReady) return row;
+  }
+  return null;
+}
+
+export function frontRow(state: GameState): { row: Row; index: number } | null {
+  for (let i = 0; i < state.board.length; i++) {
+    const row = state.board[i];
+    if (row) return { row, index: i };
+  }
+  return null;
+}
+
+function onlyKeepLeft(row: Row): boolean {
+  return row.letters.length > 0 && row.kinds.every((kind) => kind === "keep");
+}
+
+function isCleanClear(rowIndex: number): boolean {
+  return rowIndex > 0;
+}
+
+function growRunway(state: GameState): { board: (Row | null)[]; runway: number } {
+  if (state.runway >= MAX_RUNWAY) {
+    return { board: state.board, runway: state.runway };
+  }
+  return { board: [...state.board, null], runway: state.runway + 1 };
+}
+
+function applyMistake(state: GameState): {
+  board: (Row | null)[];
+  runway: number;
+  integrity: number;
+  over: boolean;
+  parts: string[];
+} {
+  if (state.runway > START_RUNWAY) {
+    const runway = state.runway - 1;
+    return {
+      board: state.board.slice(0, runway),
+      runway,
+      integrity: state.integrity,
+      over: false,
+      parts: ["Runway -1"],
+    };
+  }
+
+  const integrity = state.integrity - 1;
+  return {
+    board: state.board,
+    runway: state.runway,
+    integrity,
+    over: integrity <= 0,
+    parts: ["-1 shield"],
+  };
+}
+
+function applySlow(state: GameState, slowAdd: number): {
+  timer: number;
+  stepSlowBonus: number;
+} {
+  const allowed = Math.max(0, SLOW_CAP_PER_STEP_SECONDS - state.stepSlowBonus);
+  const add = Math.min(slowAdd, allowed);
+  return {
+    timer: state.timer + add,
+    stepSlowBonus: state.stepSlowBonus + add,
+  };
+}
+
+function finishClear(
+  state: GameState,
+  board: (Row | null)[],
+  rowIndex: number,
+  perfect: boolean,
+  extraParts: string[],
+  grow: boolean
+): GameState {
+  let nextBoard = board.slice();
+  nextBoard[rowIndex] = null;
+  let clearedRows = state.clearedRows + 1;
+  let integrity = state.integrity;
+  let score = state.score;
+  let runway = state.runway;
+  const parts = [...extraParts];
+  const clean = isCleanClear(rowIndex);
+
+  if (perfect) {
+    integrity = Math.min(MAX_INTEGRITY, integrity + 1);
+    parts.push("Perfect clear!", "+1 shield");
+  } else {
+    parts.push("Row cleared");
+  }
+
+  if (clean) {
+    const bonus = perfect ? CLEAN_PERFECT_BONUS : CLEAN_CLEAR_BONUS;
+    score += bonus;
+    parts.push(`Clean +${bonus}`);
+  }
+
+  if (grow || perfect) {
+    const grown = growRunway({ ...state, board: nextBoard, runway });
+    nextBoard = grown.board;
+    runway = grown.runway;
+    if (grown.runway > state.runway) parts.push("Runway +1");
+  }
+
+  const levelBefore = getLevelConfig(state.level, state.mode);
+  let level = state.level;
+  let stepTime = state.stepTime;
+  let timer = state.timer;
+  let stepSlowBonus = state.stepSlowBonus;
+  let hintsLeft = state.hintsLeft;
+  let slowAdd = SLOW_PER_WORD_SECONDS;
+  if (perfect) slowAdd += SLOW_PER_PERFECT_CLEAR_SECONDS;
+
+  if (clearedRows >= levelBefore.rowsToPass) {
+    level += 1;
+    clearedRows = 0;
+    const cfg = getLevelConfig(level, state.mode);
+    stepTime = cfg.stepTime;
+    timer = cfg.stepTime;
+    stepSlowBonus = 0;
+    hintsLeft = HINTS_PER_LEVEL;
+    parts.push(`Level ${level}!`);
+  } else {
+    const slowed = applySlow({ ...state, timer, stepSlowBonus }, slowAdd);
+    timer = slowed.timer;
+    stepSlowBonus = slowed.stepSlowBonus;
+  }
+
+  return {
+    ...state,
+    score,
+    integrity,
+    runway,
+    clearedRows,
+    board: nextBoard,
+    level,
+    stepTime,
+    timer,
+    stepSlowBonus,
+    hintsLeft,
+    selection: null,
+    hint: null,
+    message: parts.join(" · "),
+    messageKind: "good",
+    flash: perfect ? "perfect" : "good",
+  };
+}
+
 // Advance the step timer by dt seconds. When the timer ends, move all rows one step.
 export function tick(state: GameState, dtSeconds: number): GameState {
   if (state.phase !== "playing") return state;
@@ -134,60 +395,70 @@ export function tick(state: GameState, dtSeconds: number): GameState {
 
 // One step: every row moves toward the edge. The front row leaves the board.
 export function advanceStep(state: GameState): GameState {
-  let integrity = state.integrity;
-  let combo = state.combo;
-  let message = state.message;
-  let messageKind = state.messageKind;
-
+  let next: GameState = { ...state, flash: null };
   const front = state.board[0];
-  if (front) {
-    integrity -= 1;
-    combo = 0;
-    message = "A row reached the edge! -1 shield";
-    messageKind = "bad";
-  }
+  const missedPlayable = Boolean(front && playableCount(front) > 0);
 
-  if (integrity <= 0) {
-    return {
-      ...state,
-      integrity: 0,
+  if (missedPlayable) {
+    const mistake = applyMistake(next);
+    next = {
+      ...next,
+      board: mistake.board,
+      runway: mistake.runway,
+      integrity: mistake.integrity,
       combo: 0,
-      phase: "over",
-      selection: null,
-      hint: null,
-      timer: 0,
-      message: "The platform is lost. Game over.",
+      message: `A row reached the edge! ${mistake.parts.join(" · ")}`,
       messageKind: "bad",
+      flash: "bad",
+    };
+    if (mistake.over) {
+      return {
+        ...next,
+        integrity: 0,
+        combo: 0,
+        phase: "over",
+        selection: null,
+        hint: null,
+        timer: 0,
+        message: "The platform is lost. Game over.",
+        messageKind: "bad",
+        flash: "bad",
+      };
+    }
+  } else if (front && playableCount(front) === 0) {
+    next = {
+      ...next,
+      message: "Keep cubes left the platform.",
+      messageKind: "info",
     };
   }
 
-  const newRow: Row = {
-    id: state.nextRowId,
-    letters: generateRowLetters(state.level, state.mode, state.rand),
-    used: [],
-  };
-
+  const runway = next.runway;
+  const spawned = spawnRow(next, next.nextRowId);
   const board: (Row | null)[] = [];
-  for (let i = 0; i < BOARD_ROWS - 1; i++) board.push(state.board[i + 1]);
-  board.push(newRow);
+  for (let i = 0; i < runway - 1; i++) {
+    const row = next.board[i + 1] ?? null;
+    board.push(row ? { ...row, steps: row.steps + 1 } : null);
+  }
+  board.push(spawned.row);
 
   const selection =
-    state.selection && board.some((r) => r !== null && r.id === state.selection!.rowId)
-      ? state.selection
+    next.selection && board.some((r) => r !== null && r.id === next.selection!.rowId)
+      ? next.selection
       : null;
 
   return {
-    ...state,
+    ...next,
     board,
-    nextRowId: state.nextRowId + 1,
-    integrity,
-    combo,
-    timer: state.stepTime,
+    nextRowId: next.nextRowId + 1,
+    timer: next.stepTime,
     stepSlowBonus: 0,
     selection,
     hint: null,
-    message,
-    messageKind,
+    seenAdvantage: spawned.seenAdvantage,
+    seenKeep: spawned.seenKeep,
+    message: spawned.note ?? next.message,
+    messageKind: spawned.note ? "info" : next.messageKind,
   };
 }
 
@@ -203,7 +474,6 @@ export function selectLetter(state: GameState, rowId: number, index: number): Ga
     if (state.selection.rowId !== rowId) return state; // one row per word
 
     if (state.selection.indices.includes(index)) {
-      // Tap a selected cube again to take it out of the word.
       const indices = state.selection.indices.filter((i) => i !== index);
       return {
         ...state,
@@ -307,84 +577,165 @@ export function submitWord(state: GameState): GameState {
       message: `${word.toUpperCase()} is not in the word list`,
       messageKind: "bad",
       hint: null,
+      flash: "bad",
     };
   }
 
-  // Valid word.
-  const nextCombo = state.combo + 1;
-  const multiplier = Math.min(nextCombo, MAX_COMBO_MULTIPLIER);
+  const usedKeep = indices.some((i) => row.kinds[i] === "keep");
+  const usedAdvantage = indices.some((i) => row.kinds[i] === "advantage");
+
+  const nextCombo = usedKeep ? 1 : state.combo + 1;
+  const multiplier = Math.min(Math.max(nextCombo, 1), MAX_COMBO_MULTIPLIER);
   const points = POINTS_PER_LETTER * word.length * multiplier;
 
-  const remaining = row.letters.filter((_, i) => !indices.includes(i));
-  const used = [...row.used, word];
-
-  // A row is done when fewer than MIN_WORD_LENGTH cubes are left.
-  // With 5 columns and words of 3+ letters, any valid word finishes the row.
-  // A perfect clear uses every cube in the word (no cubes left).
-  const rowCleared = remaining.length < MIN_WORD_LENGTH;
-  const perfect = remaining.length === 0;
+  const remainingLetters: string[] = [];
+  const remainingKinds: CubeKind[] = [];
+  row.letters.forEach((letter, i) => {
+    if (!indices.includes(i)) {
+      remainingLetters.push(letter);
+      remainingKinds.push(row.kinds[i] ?? "normal");
+    }
+  });
 
   const board = [...state.board];
-  let integrity = state.integrity;
-  let clearedRows = state.clearedRows;
-  let slowAdd = SLOW_PER_WORD_SECONDS;
+  const leftoverRow = makeRow(row.id, remainingLetters, {
+    kinds: remainingKinds,
+    used: [...row.used, word],
+    steps: row.steps,
+    advantageReady: usedAdvantage && remainingLetters.length > 0,
+    pattern: row.pattern,
+  });
+
   const parts = [`${word.toUpperCase()} +${points}`];
-
-  if (rowCleared) {
-    board[rowIndex] = null;
-    clearedRows += 1;
-    parts.push(perfect ? "Perfect clear!" : "Row cleared");
-    if (perfect) {
-      integrity = Math.min(MAX_INTEGRITY, integrity + 1);
-      slowAdd += SLOW_PER_PERFECT_CLEAR_SECONDS;
-      parts.push("+1 shield");
-    }
-  } else {
-    board[rowIndex] = { ...row, letters: remaining, used };
-  }
-
-  const levelBefore = getLevelConfig(state.level, state.mode);
-  let level = state.level;
-  let stepTime = state.stepTime;
-  let timer = state.timer;
-  let stepSlowBonus = state.stepSlowBonus;
-  let hintsLeft = state.hintsLeft;
-
-  if (clearedRows >= levelBefore.rowsToPass) {
-    level += 1;
-    clearedRows = 0;
-    const cfg = getLevelConfig(level, state.mode);
-    stepTime = cfg.stepTime;
-    timer = cfg.stepTime;
-    stepSlowBonus = 0;
-    hintsLeft = HINTS_PER_LEVEL;
-    parts.push(`Level ${level}!`);
-  } else {
-    const allowed = Math.max(0, SLOW_CAP_PER_STEP_SECONDS - stepSlowBonus);
-    const add = Math.min(slowAdd, allowed);
-    timer = state.timer + add;
-    stepSlowBonus += add;
-  }
-
-  return {
+  let scored: GameState = {
     ...state,
     score: state.score + points,
     combo: nextCombo,
-    integrity,
-    clearedRows,
-    board,
-    level,
-    stepTime,
-    timer,
-    stepSlowBonus,
-    hintsLeft,
-    selection: null,
-    hint: null,
-    message: parts.join(" · "),
-    messageKind: "good",
     lastWord: word,
     wordCount: state.wordCount + 1,
+    selection: null,
+    hint: null,
   };
+
+  if (remainingLetters.length === 0) {
+    scored = finishClear(scored, board, rowIndex, true, parts, usedAdvantage);
+  } else if (onlyKeepLeft(leftoverRow)) {
+    scored = finishClear(scored, board, rowIndex, false, [...parts, "Keep cubes left"], false);
+  } else {
+    board[rowIndex] = leftoverRow;
+    const slowed = applySlow(scored, SLOW_PER_WORD_SECONDS);
+    if (leftoverRow.advantageReady) parts.push("Advantage ready");
+    else if (canDumpRow(leftoverRow)) parts.push("Dump leftovers or keep spelling");
+    else parts.push("Row still in play");
+    scored = {
+      ...scored,
+      board,
+      timer: slowed.timer,
+      stepSlowBonus: slowed.stepSlowBonus,
+      message: parts.join(" · "),
+      messageKind: "good",
+      flash: "good",
+    };
+  }
+
+  if (!usedKeep) return scored;
+
+  const mistake = applyMistake(scored);
+  if (mistake.over) {
+    return {
+      ...scored,
+      board: mistake.board,
+      runway: mistake.runway,
+      integrity: 0,
+      combo: 0,
+      phase: "over",
+      selection: null,
+      hint: null,
+      timer: 0,
+      message: "Keep cube used. The platform is lost. Game over.",
+      messageKind: "bad",
+      flash: "bad",
+    };
+  }
+
+  return {
+    ...scored,
+    board: mistake.board,
+    runway: mistake.runway,
+    integrity: mistake.integrity,
+    combo: 0,
+    message: `${scored.message} · Keep cube used · ${mistake.parts.join(" · ")}`,
+    messageKind: "bad",
+    flash: "bad",
+  };
+}
+
+export function dumpLeftovers(state: GameState, rowId?: number): GameState {
+  if (state.phase !== "playing") return state;
+  const target = rowId
+    ? state.board.find((r) => r !== null && r.id === rowId) ?? null
+    : dumpableRow(state);
+  if (!target || !canDumpRow(target)) return state;
+
+  const rowIndex = state.board.findIndex((r) => r !== null && r.id === target.id);
+  if (rowIndex < 0) return state;
+
+  const remainingLetters: string[] = [];
+  const remainingKinds: CubeKind[] = [];
+  target.letters.forEach((letter, i) => {
+    if (target.kinds[i] === "keep") {
+      remainingLetters.push(letter);
+      remainingKinds.push("keep");
+    }
+  });
+
+  const board = [...state.board];
+  if (remainingLetters.length === 0) {
+    return finishClear(state, board, rowIndex, false, ["Dumped leftovers"], false);
+  }
+
+  const leftover = makeRow(target.id, remainingLetters, {
+    kinds: remainingKinds,
+    used: target.used,
+    steps: target.steps,
+    advantageReady: false,
+    pattern: target.pattern,
+  });
+
+  if (onlyKeepLeft(leftover)) {
+    return finishClear(state, board, rowIndex, false, ["Dumped leftovers", "Keep cubes left"], false);
+  }
+
+  board[rowIndex] = leftover;
+  return {
+    ...state,
+    board,
+    selection: null,
+    hint: null,
+    message: "Dumped leftover cubes",
+    messageKind: "good",
+    flash: "good",
+  };
+}
+
+export function triggerAdvantage(state: GameState, rowId?: number): GameState {
+  if (state.phase !== "playing") return state;
+  const target = rowId
+    ? state.board.find((r) => r !== null && r.id === rowId) ?? null
+    : advantageRow(state);
+  if (!target?.advantageReady) return state;
+
+  const rowIndex = state.board.findIndex((r) => r !== null && r.id === target.id);
+  if (rowIndex < 0) return state;
+
+  return finishClear(
+    state,
+    [...state.board],
+    rowIndex,
+    true,
+    ["Advantage used"],
+    true
+  );
 }
 
 // Learn mode only: show one valid word for the front-most row that has one.
@@ -396,7 +747,7 @@ export function requestHint(state: GameState): GameState {
   for (let i = 0; i < state.board.length; i++) {
     const row = state.board[i];
     if (!row) continue;
-    const found = bestHintForRow(row.letters, row.used);
+    const found = bestHintForRow(row.letters, row.used, row.kinds);
     if (!found) continue;
 
     return {

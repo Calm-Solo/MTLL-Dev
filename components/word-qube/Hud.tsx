@@ -3,6 +3,7 @@
 import {
   MAX_COMBO_MULTIPLIER,
   MAX_INTEGRITY,
+  MAX_RUNWAY,
   SLOW_CAP_PER_STEP_SECONDS,
   type Mode,
 } from "@/lib/word-qube/config";
@@ -14,8 +15,10 @@ interface HudProps {
   best: number;
   combo: number;
   integrity: number;
+  runway: number;
   timer: number;
   stepTime: number;
+  parLabel: string;
   onPause: () => void;
 }
 
@@ -26,8 +29,10 @@ export default function Hud({
   best,
   combo,
   integrity,
+  runway,
   timer,
   stepTime,
+  parLabel,
   onPause,
 }: HudProps) {
   const multiplier = Math.min(Math.max(combo, 1), MAX_COMBO_MULTIPLIER);
@@ -76,16 +81,36 @@ export default function Hud({
           ))}
         </div>
 
-        <div className="flex min-w-[120px] flex-1 items-center gap-2">
-          <span className="text-[10px] uppercase tracking-wider text-slate-500">Speed</span>
-          <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-800">
-            <div
-              className={`h-full rounded-full transition-[background-color] ${
-                lowTime ? "bg-rose-400" : "bg-cyan-400"
+        <div
+          className="flex items-center gap-1"
+          aria-label={`Runway: ${runway} of ${MAX_RUNWAY}`}
+          title="Runway"
+        >
+          <span className="text-[10px] uppercase tracking-wider text-slate-500">Runway</span>
+          {Array.from({ length: MAX_RUNWAY }, (_, i) => (
+            <span
+              key={i}
+              className={`h-2.5 w-3 rounded-sm ${
+                i < runway ? "bg-sky-400" : "bg-slate-700"
               }`}
-              style={{ width: `${speedPct}%` }}
             />
-          </div>
+          ))}
+        </div>
+
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+          {parLabel}
+        </span>
+      </div>
+
+      <div className="mt-2 flex items-center gap-2 rounded-xl border border-slate-700/60 bg-slate-900/60 px-3 py-2">
+        <span className="text-[10px] uppercase tracking-wider text-slate-500">Speed</span>
+        <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-800">
+          <div
+            className={`h-full rounded-full transition-[background-color] ${
+              lowTime ? "bg-rose-400" : "bg-cyan-400"
+            }`}
+            style={{ width: `${speedPct}%` }}
+          />
         </div>
       </div>
     </div>

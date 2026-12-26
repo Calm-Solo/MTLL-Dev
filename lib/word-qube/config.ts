@@ -1,18 +1,26 @@
 // All Word Qube tuning numbers live here. Change them in one place.
 
 export type Mode = "arcade" | "learn";
+export type CubeKind = "normal" | "advantage" | "keep";
+export type RowPattern = "plain" | "split" | "advantage" | "keep";
 
 export const COLUMNS = 5;
-export const BOARD_ROWS = 3; // index 0 = platform edge, last index = back
+export const BOARD_ROWS = 3; // starting runway; index 0 = platform edge
+export const START_RUNWAY = BOARD_ROWS;
+export const MAX_RUNWAY = 4;
+export const STARTING_ROWS = 2;
 
 export const MIN_WORD_LENGTH = 3;
 export const MAX_WORD_LENGTH = COLUMNS;
+export const DUMP_MAX_LEFTOVERS = 2;
 
 export const MAX_INTEGRITY = 4;
 export const START_INTEGRITY = 3;
 
 export const MAX_COMBO_MULTIPLIER = 5;
 export const POINTS_PER_LETTER = 20;
+export const CLEAN_CLEAR_BONUS = 40;
+export const CLEAN_PERFECT_BONUS = 120;
 
 // "Slow" effect: extra time added to the current step timer.
 export const SLOW_PER_WORD_SECONDS = 1.2;
@@ -22,6 +30,10 @@ export const SLOW_CAP_PER_STEP_SECONDS = 2.4;
 export const LEARN_SPEED_FACTOR = 1.4;
 export const HINTS_PER_LEVEL = 3;
 export const HINT_DURATION_MS = 2000;
+export const FLASH_DURATION_MS = 450;
+
+export const ADVANTAGE_START_LEVEL = 2;
+export const KEEP_START_LEVEL = 3;
 
 // Letters used to fill empty cells in a row. Common letters repeat more.
 export const FILL_LETTERS =
@@ -29,7 +41,7 @@ export const FILL_LETTERS =
 
 export interface LevelConfig {
   stepTime: number; // seconds per step
-  rowsToPass: number; // perfect clears needed to pass the level
+  rowsToPass: number; // cleared rows needed to pass the level
   minWordLength: number;
   maxWordLength: number;
 }

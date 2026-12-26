@@ -7,6 +7,8 @@ import {
   backspaceSelection,
   clearSelection,
   createMenuState,
+  dumpLeftovers,
+  makeRow,
   pauseGame,
   requestHint,
   resumeGame,
@@ -15,20 +17,24 @@ import {
   startGame,
   submitWord,
   tick,
+  triggerAdvantage,
   type GameState,
 } from "../lib/word-qube/engine";
 import {
   BOARD_ROWS,
   COLUMNS,
   MAX_INTEGRITY,
+  MAX_RUNWAY,
   MIN_WORD_LENGTH,
   POINTS_PER_LETTER,
   SLOW_PER_WORD_SECONDS,
   START_INTEGRITY,
+  START_RUNWAY,
   getLevelConfig,
+  type CubeKind,
 } from "../lib/word-qube/config";
-import { generateRowLetters } from "../lib/word-qube/generator";
-import { findWordsInRow, isValidWord, wordData } from "../lib/word-qube/words";
+import { generateRow, generateRowLetters } from "../lib/word-qube/generator";
+import { findWordsInRow, hasKeepSafeWord, isValidWord, wordData } from "../lib/word-qube/words";
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -48,26 +54,26 @@ function check(name: string, fn: () => void) {
   console.log("ok -", name);
 }
 
-// Build a playing state with a custom board.
 function withBoard(
   letters: string[][],
-  overrides: Partial<GameState> = {}
+  overrides: Partial<GameState> = {},
+  kinds?: CubeKind[][]
 ): GameState {
   const base = startGame("arcade", mulberry32(7));
   const board = Array.from({ length: BOARD_ROWS }, () => null) as GameState["board"];
   letters.forEach((row, i) => {
-    board[i] = { id: 100 + i, letters: row, used: [] };
+    board[i] = makeRow(100 + i, row, { kinds: kinds?.[i] });
   });
   return {
     ...base,
     phase: "playing",
     board,
+    runway: BOARD_ROWS,
     timer: base.stepTime,
     ...overrides,
   };
 }
 
-// Select a word from row 100 by letter order (picks first free cube per letter).
 function pickWord(state: GameState, rowId: number, word: string): GameState {
   let s = state;
   for (const ch of word) {
@@ -80,8 +86,6 @@ function pickWord(state: GameState, rowId: number, word: string): GameState {
   }
   return s;
 }
-
-// --- Word data -------------------------------------------------------------
 
 check("word data has common and accept lists", () => {
   assert.ok(wordData.common.length >= 500, "common list should be large");
@@ -109,8 +113,10 @@ check("every generated row has a valid word in the level range", () => {
     for (let level = 1; level <= 6; level++) {
       const cfg = getLevelConfig(level, mode);
       for (let i = 0; i < 150; i++) {
-        const row = generateRowLetters(level, mode, rand);
+        const generated = generateRow(level, mode, rand);
+        const row = generated.letters;
         assert.equal(row.length, COLUMNS);
+        assert.equal(generated.kinds.length, COLUMNS);
         for (const ch of row) assert.match(ch, /^[a-z]$/);
         const words = findWordsInRow(row);
         assert.ok(words.length > 0, `row ${row.join("")} must have a word`);
@@ -120,12 +126,16 @@ check("every generated row has a valid word in the level range", () => {
           ),
           `row ${row.join("")} needs a word in range for level ${level}`
         );
+        if (generated.pattern === "keep") {
+          assert.ok(hasKeepSafeWord(row, generated.kinds), "keep rows need a keep-safe word");
+        }
+        if (mode === "learn" && level <= 2) {
+          assert.equal(generated.kinds.includes("keep"), false);
+        }
       }
     }
   }
 });
-
-// --- Menu, start, pause ----------------------------------------------------
 
 check("menu -> start -> playing", () => {
   const menu = createMenuState("arcade");
@@ -135,8 +145,10 @@ check("menu -> start -> playing", () => {
   assert.equal(s.level, 1);
   assert.equal(s.score, 0);
   assert.equal(s.integrity, START_INTEGRITY);
+  assert.equal(s.runway, START_RUNWAY);
   assert.equal(s.hintsLeft, 3);
   assert.equal(s.board[BOARD_ROWS - 1] !== null, true, "first row starts at the back");
+  assert.equal(s.board[BOARD_ROWS - 2] !== null, true, "opening board shows two rows");
   assert.equal(s.timer, getLevelConfig(1, "arcade").stepTime);
 });
 
@@ -153,18 +165,16 @@ check("pause stops the timer; resume restarts it", () => {
   assert.ok(Math.abs(afterTick.timer - (before - 0.5)) < 1e-9);
 });
 
-// --- Selection and word rules ---------------------------------------------
-
 check("one row per word; tap again removes a cube", () => {
   let s = withBoard([
     ["c", "a", "t", "s", "u"],
     ["d", "o", "g", "s", "x"],
   ]);
-  s = selectLetter(s, 100, 0); // c
+  s = selectLetter(s, 100, 0);
   assert.deepEqual(s.selection, { rowId: 100, indices: [0] });
-  s = selectLetter(s, 101, 0); // d from another row is ignored
+  s = selectLetter(s, 101, 0);
   assert.deepEqual(s.selection, { rowId: 100, indices: [0] });
-  s = selectLetter(s, 100, 0); // tap c again
+  s = selectLetter(s, 100, 0);
   assert.equal(s.selection, null);
   s = selectLetter(s, 101, 0);
   assert.deepEqual(s.selection, { rowId: 101, indices: [0] });
@@ -179,7 +189,7 @@ check("keyboard picks front-most row and keeps the row lock", () => {
   ]);
   s = selectLetterByChar(s, "d");
   assert.deepEqual(s.selection, { rowId: 101, indices: [0] });
-  s = selectLetterByChar(s, "c"); // c is only in row 100: ignored
+  s = selectLetterByChar(s, "c");
   assert.deepEqual(s.selection, { rowId: 101, indices: [0] });
   s = selectLetterByChar(s, "o");
   s = selectLetterByChar(s, "g");
@@ -196,19 +206,19 @@ check("short word is rejected, keeps letters", () => {
   assert.deepEqual(next.board[0]?.letters, ["a", "t", "x", "s", "u"]);
 });
 
-check("valid word clears its row, scores, combos, and slows the timer", () => {
+check("valid word leaves leftovers; dump clears the row", () => {
   let s = withBoard([["c", "a", "t", "s", "u"]], { timer: 2.0 });
   s = pickWord(s, 100, "cat");
-  const next = submitWord(s);
-  assert.equal(next.board[0], null, "row is cleared");
-  assert.equal(next.score, POINTS_PER_LETTER * 3 * 1);
-  assert.equal(next.combo, 1);
-  assert.equal(next.clearedRows, 1);
-  assert.equal(next.integrity, START_INTEGRITY, "no shield for a 3-letter clear");
-  assert.ok(Math.abs(next.timer - (2.0 + SLOW_PER_WORD_SECONDS)) < 1e-9);
-  assert.equal(next.stepSlowBonus, SLOW_PER_WORD_SECONDS);
-  assert.equal(next.selection, null);
-  assert.equal(next.lastWord, "cat");
+  const afterWord = submitWord(s);
+  assert.deepEqual(afterWord.board[0]?.letters, ["s", "u"]);
+  assert.equal(afterWord.score, POINTS_PER_LETTER * 3 * 1);
+  assert.equal(afterWord.combo, 1);
+  assert.equal(afterWord.clearedRows, 0);
+  assert.ok(Math.abs(afterWord.timer - (2.0 + SLOW_PER_WORD_SECONDS)) < 1e-9);
+  const dumped = dumpLeftovers(afterWord);
+  assert.equal(dumped.board[0], null, "dump clears leftover cubes");
+  assert.equal(dumped.clearedRows, 1);
+  assert.equal(dumped.integrity, START_INTEGRITY, "dump is not a perfect clear");
 });
 
 check("5-letter word is a perfect clear: +1 shield and extra slow", () => {
@@ -223,6 +233,7 @@ check("5-letter word is a perfect clear: +1 shield and extra slow", () => {
   assert.equal(next.integrity, 4);
   assert.equal(next.score, POINTS_PER_LETTER * 5 * 1);
   assert.equal(next.clearedRows, 1);
+  assert.equal(next.runway, Math.min(MAX_RUNWAY, START_RUNWAY + 1));
   assert.ok(Math.abs(next.timer - (2.0 + SLOW_PER_WORD_SECONDS + 0.8)) < 1e-9);
 });
 
@@ -245,19 +256,13 @@ check("combo multiplier rises and caps at x5", () => {
   for (let i = 0; i < rows.length; i++) {
     s = {
       ...s,
-      board: [
-        { id: 200 + i, letters: rows[i], used: [] },
-        null,
-        null,
-      ],
+      board: [makeRow(200 + i, rows[i]), null, null],
     };
     const word = rows[i].slice(0, 3).join("");
     s = pickWord(s, 200 + i, word);
     s = submitWord(s);
   }
-  // 6 words, 3 letters each, multipliers 1..5 then 5
-  const expected =
-    POINTS_PER_LETTER * 3 * (1 + 2 + 3 + 4 + 5 + 5);
+  const expected = POINTS_PER_LETTER * 3 * (1 + 2 + 3 + 4 + 5 + 5);
   assert.equal(s.score, expected);
   assert.equal(s.combo, 6);
 });
@@ -281,12 +286,13 @@ check("invalid word: Arcade breaks combo, Learn keeps combo", () => {
   assert.equal(afterLearn.score, 0);
 });
 
-// --- Steps, misses, game over --------------------------------------------
-
 check("rows step to the edge; a missed row costs one shield", () => {
   let s = startGame("arcade", mulberry32(9));
-  s = { ...s, board: [{ id: 50, letters: ["c", "a", "t", "s", "u"], used: [] }, null, null], timer: 0.05 };
-  // front row at the edge: next step misses it
+  s = {
+    ...s,
+    board: [makeRow(50, ["c", "a", "t", "s", "u"]), null, null],
+    timer: 0.05,
+  };
   const next = advanceStep(s);
   assert.equal(next.integrity, START_INTEGRITY - 1);
   assert.equal(next.combo, 0);
@@ -296,7 +302,12 @@ check("rows step to the edge; a missed row costs one shield", () => {
 
 check("losing the last shield ends the game", () => {
   let s = startGame("arcade", mulberry32(10));
-  s = { ...s, integrity: 1, board: [{ id: 51, letters: ["c", "a", "t", "s", "u"], used: [] }, null, null], timer: 0.05 };
+  s = {
+    ...s,
+    integrity: 1,
+    board: [makeRow(51, ["c", "a", "t", "s", "u"]), null, null],
+    timer: 0.05,
+  };
   const next = advanceStep(s);
   assert.equal(next.integrity, 0);
   assert.equal(next.phase, "over");
@@ -304,11 +315,16 @@ check("losing the last shield ends the game", () => {
 });
 
 check("a cleared front row does not cost a shield", () => {
-  let s = withBoard([["c", "a", "t", "s", "u"], ["d", "o", "g", "s", "u"]], {
-    integrity: 3,
-  });
+  let s = withBoard(
+    [
+      ["c", "a", "t", "s", "u"],
+      ["d", "o", "g", "s", "u"],
+    ],
+    { integrity: 3 }
+  );
   s = pickWord(s, 100, "cat");
   s = submitWord(s);
+  s = dumpLeftovers(s);
   const next = advanceStep(s);
   assert.equal(next.integrity, 3, "no shield lost");
   assert.equal(next.board[0]?.id, 101, "next row moved to the edge");
@@ -320,10 +336,11 @@ check("level up after rowsToPass cleared rows; speed increases", () => {
   for (let i = 0; i < cfg.rowsToPass; i++) {
     s = {
       ...s,
-      board: [{ id: 300 + i, letters: ["c", "a", "t", "s", "u"], used: [] }, null, null],
+      board: [makeRow(300 + i, ["c", "a", "t", "s", "u"]), null, null],
     };
     s = pickWord(s, 300 + i, "cat");
     s = submitWord(s);
+    s = dumpLeftovers(s);
   }
   assert.equal(s.level, 2);
   assert.equal(s.clearedRows, 0);
@@ -334,7 +351,72 @@ check("level up after rowsToPass cleared rows; speed increases", () => {
   assert.equal(s.timer, s.stepTime);
 });
 
-// --- Learn mode ------------------------------------------------------------
+check("advantage cube can clear the rest of its row as a perfect", () => {
+  let s = withBoard(
+    [["c", "a", "t", "s", "u"]],
+    {},
+    [["normal", "advantage", "normal", "normal", "normal"]]
+  );
+  s = pickWord(s, 100, "cat");
+  s = submitWord(s);
+  assert.equal(s.board[0]?.advantageReady, true);
+  const next = triggerAdvantage(s);
+  assert.equal(next.board[0], null);
+  assert.equal(next.integrity, START_INTEGRITY + 1);
+  assert.match(next.message ?? "", /Advantage used/);
+});
+
+check("using a keep cube costs a shield and breaks combo", () => {
+  let s = withBoard(
+    [["c", "a", "t", "s", "u"]],
+    { combo: 3, integrity: 3 },
+    [["keep", "normal", "normal", "normal", "normal"]]
+  );
+  s = pickWord(s, 100, "cat");
+  const next = submitWord(s);
+  assert.equal(next.integrity, 2);
+  assert.equal(next.combo, 0);
+  assert.match(next.message ?? "", /Keep cube used/);
+});
+
+check("a row clears when only keep cubes remain", () => {
+  let s = withBoard(
+    [["c", "a", "t", "s", "k"]],
+    {},
+    [["normal", "normal", "normal", "normal", "keep"]]
+  );
+  s = pickWord(s, 100, "cats");
+  const next = submitWord(s);
+  assert.equal(next.board[0], null);
+  assert.equal(next.clearedRows, 1);
+  assert.equal(next.integrity, START_INTEGRITY);
+});
+
+check("clean perfect clear awards a bonus", () => {
+  let s = withBoard([]);
+  s = {
+    ...s,
+    board: [null, makeRow(101, ["h", "o", "u", "s", "e"]), null],
+  };
+  s = pickWord(s, 101, "house");
+  const next = submitWord(s);
+  assert.ok(next.score > POINTS_PER_LETTER * 5, "clean perfect should add a bonus");
+  assert.match(next.message ?? "", /Clean/);
+});
+
+check("a miss shrinks extra runway before costing a shield", () => {
+  let s = withBoard([["h", "o", "u", "s", "e"]]);
+  s = pickWord(s, 100, "house");
+  s = submitWord(s);
+  assert.equal(s.runway, START_RUNWAY + 1);
+  s = {
+    ...s,
+    board: [makeRow(80, ["c", "a", "t", "s", "u"]), null, null, null],
+  };
+  const next = advanceStep(s);
+  assert.equal(next.runway, START_RUNWAY);
+  assert.equal(next.integrity, START_INTEGRITY + 1);
+});
 
 check("hint shows a valid word for the front row and uses one hint", () => {
   const s = withBoard([["h", "o", "u", "s", "e"]], { mode: "learn" });
@@ -355,6 +437,11 @@ check("hint does nothing in Arcade mode or at zero hints", () => {
     hintsLeft: 0,
   });
   assert.equal(requestHint(noHints), noHints);
+});
+
+check("generateRowLetters still returns five letters", () => {
+  const row = generateRowLetters(1, "arcade", mulberry32(3));
+  assert.equal(row.length, COLUMNS);
 });
 
 console.log(`\n${passed} checks passed.`);
