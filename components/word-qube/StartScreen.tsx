@@ -1,5 +1,7 @@
 "use client";
 
+import AuthPanel, { type SessionUser } from "./AuthPanel";
+import LeaderboardPanel from "./LeaderboardPanel";
 import {
   DIFFICULTIES,
   COLUMNS,
@@ -19,6 +21,9 @@ interface StartScreenProps {
   onColumnsChange: (columns: number) => void;
   bests: Record<Mode, Record<Difficulty, number>>;
   onStart: () => void;
+  user: SessionUser | null;
+  signupOpen: boolean;
+  onAuthChange: () => Promise<void> | void;
 }
 
 const DIFFICULTY_NOTES: Record<Difficulty, string> = {
@@ -36,6 +41,9 @@ export default function StartScreen({
   onColumnsChange,
   bests,
   onStart,
+  user,
+  signupOpen,
+  onAuthChange,
 }: StartScreenProps) {
   return (
     <div className="w-full text-center">
@@ -46,6 +54,10 @@ export default function StartScreen({
         Make a word from one letter row. Clear rows before they reach the platform edge.
         The platform is 6 rows deep, and clean play can stretch it to 8.
       </p>
+
+      <div className="mt-3">
+        <AuthPanel user={user} signupOpen={signupOpen} onAuthChange={onAuthChange} />
+      </div>
 
       <div
         className="mt-3 grid grid-cols-2 gap-2 rounded-2xl border border-slate-700/60 bg-slate-900/60 p-1.5 sm:mt-5"
@@ -163,6 +175,15 @@ export default function StartScreen({
       <p className="mt-3 text-xs text-slate-500">
         Tip: you can also type letters. Enter submits. Backspace undoes.
       </p>
+
+      <div className="mt-3">
+        <LeaderboardPanel
+          initialMode={mode}
+          initialDifficulty={difficulty}
+          initialColumns={columns}
+          refreshKey={user?.id ?? "guest"}
+        />
+      </div>
     </div>
   );
 }

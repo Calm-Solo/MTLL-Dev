@@ -1,10 +1,13 @@
 "use client";
 
+import AuthPanel, { type SessionUser } from "./AuthPanel";
+import LeaderboardPanel from "./LeaderboardPanel";
 import type { Difficulty, Mode } from "@/lib/word-qube/config";
 
 interface GameOverScreenProps {
   mode: Mode;
   difficulty: Difficulty;
+  columns: number;
   score: number;
   level: number;
   best: number;
@@ -14,6 +17,10 @@ interface GameOverScreenProps {
   bestCombo: number;
   wordsSpelled: string[];
   keepAvoided: number;
+  user: SessionUser | null;
+  signupOpen: boolean;
+  scoreStatus: string | null;
+  onAuthChange: () => Promise<void> | void;
   onPlayAgain: () => void;
   onMenu: () => void;
 }
@@ -21,6 +28,7 @@ interface GameOverScreenProps {
 export default function GameOverScreen({
   mode,
   difficulty,
+  columns,
   score,
   level,
   best,
@@ -30,6 +38,10 @@ export default function GameOverScreen({
   bestCombo,
   wordsSpelled,
   keepAvoided,
+  user,
+  signupOpen,
+  scoreStatus,
+  onAuthChange,
   onPlayAgain,
   onMenu,
 }: GameOverScreenProps) {
@@ -103,6 +115,30 @@ export default function GameOverScreen({
         {isNewBest ? (
           <p className="mt-2 text-sm font-semibold text-emerald-300">New best score!</p>
         ) : null}
+
+        {scoreStatus ? (
+          <p className="mt-2 text-xs text-slate-300">{scoreStatus}</p>
+        ) : null}
+
+        {!user ? (
+          <p className="mt-2 text-xs text-slate-400">
+            Sign in to post this score to the public leaderboard.
+          </p>
+        ) : null}
+
+        <div className="mt-3 text-left">
+          <AuthPanel user={user} signupOpen={signupOpen} onAuthChange={onAuthChange} />
+        </div>
+
+        <div className="mt-3">
+          <LeaderboardPanel
+            compact
+            initialMode={mode}
+            initialDifficulty={difficulty}
+            initialColumns={columns}
+            refreshKey={scoreStatus}
+          />
+        </div>
 
         <div className="mt-4 flex flex-col gap-2">
           <button

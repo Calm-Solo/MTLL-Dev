@@ -9,6 +9,7 @@ import Hud from "./Hud";
 import PauseOverlay from "./PauseOverlay";
 import StartScreen from "./StartScreen";
 import WordBuffer from "./WordBuffer";
+import type { SessionUser } from "./AuthPanel";
 import { playTone, unlockAudio } from "@/lib/word-qube/audio";
 import {
   COLUMNS,
@@ -16,6 +17,7 @@ import {
   DIFFICULTIES,
   FLASH_DURATION_MS,
   HINT_DURATION_MS,
+  WIDE_COLUMNS,
   getLevelConfig,
   type Difficulty,
   type Mode,
@@ -46,14 +48,35 @@ import {
 import { speakWord, stopSpeaking } from "@/lib/word-qube/speech";
 
 const MODES: Mode[] = ["arcade", "learn"];
-const bestKey = (mode: Mode, difficulty: Difficulty) =>
+const BOARD_WIDTHS = [COLUMNS, WIDE_COLUMNS];
+const bestKey = (mode: Mode, difficulty: Difficulty, columns: number) =>
+  `word-qube-best-${mode}-${difficulty}-${columns}`;
+const legacyDifficultyKey = (mode: Mode, difficulty: Difficulty) =>
   `word-qube-best-${mode}-${difficulty}`;
 const legacyBestKey = (mode: Mode) => `word-qube-best-${mode}`;
 
-function emptyBests(): Record<Mode, Record<Difficulty, number>> {
+type BestMap = Record<Mode, Record<Difficulty, Record<number, number>>>;
+
+function emptyBests(): BestMap {
+  const emptyWidth = () => ({ [COLUMNS]: 0, [WIDE_COLUMNS]: 0 });
   return {
-    arcade: { easy: 0, normal: 0, hard: 0 },
-    learn: { easy: 0, normal: 0, hard: 0 },
+    arcade: { easy: emptyWidth(), normal: emptyWidth(), hard: emptyWidth() },
+    learn: { easy: emptyWidth(), normal: emptyWidth(), hard: emptyWidth() },
+  };
+}
+
+function bestsForColumns(bests: BestMap, columns: number): Record<Mode, Record<Difficulty, number>> {
+  return {
+    arcade: {
+      easy: bests.arcade.easy[columns] ?? 0,
+      normal: bests.arcade.normal[columns] ?? 0,
+      hard: bests.arcade.hard[columns] ?? 0,
+    },
+    learn: {
+      easy: bests.learn.easy[columns] ?? 0,
+      normal: bests.learn.normal[columns] ?? 0,
+      hard: bests.learn.hard[columns] ?? 0,
+    },
   };
 }
 
@@ -69,8 +92,12 @@ export default function WordQubeGame() {
   const [menuMode, setMenuMode] = useState<Mode>("arcade");
   const [menuDifficulty, setMenuDifficulty] = useState<Difficulty>(DEFAULT_DIFFICULTY);
   const [menuColumns, setMenuColumns] = useState(COLUMNS);
-  const [bests, setBests] = useState<Record<Mode, Record<Difficulty, number>>>(emptyBests);
+  const [bests, setBests] = useState<BestMap>(emptyBests);
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [signupOpen, setSignupOpen] = useState(true);
+  const [scoreStatus, setScoreStatus] = useState<string | null>(null);
   const bestAtStart = useRef(0);
+  const postedRun = useRef<string | null>(null);
   const prevAudio = useRef({
     wordCount: 0,
     flash: null as GameState["flash"],
@@ -84,12 +111,22 @@ export default function WordQubeGame() {
       const next = emptyBests();
       for (const mode of MODES) {
         for (const difficulty of DIFFICULTIES) {
-          next[mode][difficulty] = readScore(bestKey(mode, difficulty));
+          for (const columns of BOARD_WIDTHS) {
+            next[mode][difficulty][columns] = readScore(bestKey(mode, difficulty, columns));
+          }
+          const legacyDifficulty = readScore(legacyDifficultyKey(mode, difficulty));
+          if (legacyDifficulty > next[mode][difficulty][COLUMNS]) {
+            next[mode][difficulty][COLUMNS] = legacyDifficulty;
+            window.localStorage.setItem(
+              bestKey(mode, difficulty, COLUMNS),
+              String(legacyDifficulty)
+            );
+          }
         }
         const legacy = readScore(legacyBestKey(mode));
-        if (legacy > next[mode].normal) {
-          next[mode].normal = legacy;
-          window.localStorage.setItem(bestKey(mode, "normal"), String(legacy));
+        if (legacy > next[mode].normal[COLUMNS]) {
+          next[mode].normal[COLUMNS] = legacy;
+          window.localStorage.setItem(bestKey(mode, "normal", COLUMNS), String(legacy));
         }
       }
       setBests(next);
@@ -218,30 +255,111 @@ export default function WordQubeGame() {
     if (state.level > before.level) playTone("level");
   }, [state]);
 
+  const refreshSession = async () => {
+    try {
+      const response = await fetch("/api/session");
+      if (!response.ok) return;
+      const data = (await response.json()) as {
+        user: SessionUser | null;
+        signupOpen: boolean;
+      };
+      setUser(data.user);
+      setSignupOpen(data.signupOpen);
+    } catch {
+      // Keep guest play if the session check fails.
+    }
+  };
+
+  useEffect(() => {
+    void refreshSession();
+  }, []);
+
   // Save a new best score when the game ends.
   useEffect(() => {
     if (state.phase !== "over") return;
     const mode = state.mode;
     const difficulty = state.difficulty;
+    const columns = state.columns;
     const finalScore = state.score;
     setBests((prev) => {
-      if (finalScore <= (prev[mode][difficulty] ?? 0)) return prev;
+      if (finalScore <= (prev[mode][difficulty][columns] ?? 0)) return prev;
       const next = {
         ...prev,
-        [mode]: { ...prev[mode], [difficulty]: finalScore },
+        [mode]: {
+          ...prev[mode],
+          [difficulty]: { ...prev[mode][difficulty], [columns]: finalScore },
+        },
       };
       try {
-        window.localStorage.setItem(bestKey(mode, difficulty), String(finalScore));
+        window.localStorage.setItem(bestKey(mode, difficulty, columns), String(finalScore));
       } catch {
         // Ignore storage errors.
       }
       return next;
     });
-  }, [state.phase, state.mode, state.difficulty, state.score]);
+  }, [state.phase, state.mode, state.difficulty, state.columns, state.score]);
+
+  useEffect(() => {
+    if (state.phase !== "over") {
+      setScoreStatus(null);
+      postedRun.current = null;
+      return;
+    }
+    if (!user) {
+      setScoreStatus("Guest scores stay on this device until you sign in.");
+      return;
+    }
+
+    const runId = `${user.id}-${state.mode}-${state.difficulty}-${state.columns}-${state.score}-${state.level}-${state.totalCleared}`;
+    if (postedRun.current === runId) return;
+    postedRun.current = runId;
+    setScoreStatus("Posting score…");
+
+    void fetch("/api/scores", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: state.mode,
+        difficulty: state.difficulty,
+        columns: state.columns,
+        score: state.score,
+        level: state.level,
+        rowsCleared: state.totalCleared,
+        perfectClears: state.perfectClears,
+        bestCombo: state.bestCombo,
+      }),
+    })
+      .then(async (response) => {
+        const data = (await response.json()) as { error?: string; saved?: boolean; bestScore?: number };
+        if (!response.ok) {
+          setScoreStatus(data.error || "Could not post this score.");
+          return;
+        }
+        setScoreStatus(
+          data.saved
+            ? "Score posted to the leaderboard."
+            : `Leaderboard best stays ${data.bestScore ?? state.score}.`
+        );
+      })
+      .catch(() => {
+        setScoreStatus("Could not post this score.");
+      });
+  }, [
+    state.phase,
+    state.mode,
+    state.difficulty,
+    state.columns,
+    state.score,
+    state.level,
+    state.totalCleared,
+    state.perfectClears,
+    state.bestCombo,
+    user,
+  ]);
 
   const handleStart = () => {
     unlockAudio();
-    bestAtStart.current = bests[menuMode][menuDifficulty] ?? 0;
+    bestAtStart.current = bests[menuMode][menuDifficulty][menuColumns] ?? 0;
     setState(startGame(menuMode, menuDifficulty, Math.random, menuColumns));
   };
 
@@ -266,7 +384,7 @@ export default function WordQubeGame() {
   const handleRestart = () => {
     stopSpeaking();
     unlockAudio();
-    bestAtStart.current = bests[state.mode][state.difficulty] ?? 0;
+    bestAtStart.current = bests[state.mode][state.difficulty][state.columns] ?? 0;
     setState((s) => startGame(s.mode, s.difficulty, Math.random, s.columns));
   };
   const handleMenu = () => {
@@ -283,7 +401,8 @@ export default function WordQubeGame() {
           .map((i) => activeRow.letters[i])
           .filter((ch): ch is string => Boolean(ch))
       : [];
-  const bestForMode = bests[state.mode][state.difficulty] ?? 0;
+  const bestForMode = bests[state.mode][state.difficulty][state.columns] ?? 0;
+  const menuBests = bestsForColumns(bests, menuColumns);
   const front = frontRow(state);
   const parLabel = !front
     ? "Par: —"
@@ -303,8 +422,11 @@ export default function WordQubeGame() {
           onModeChange={setMenuMode}
           onDifficultyChange={setMenuDifficulty}
           onColumnsChange={setMenuColumns}
-          bests={bests}
+          bests={menuBests}
           onStart={handleStart}
+          user={user}
+          signupOpen={signupOpen}
+          onAuthChange={refreshSession}
         />
       ) : (
         <>
@@ -366,6 +488,7 @@ export default function WordQubeGame() {
             <GameOverScreen
               mode={state.mode}
               difficulty={state.difficulty}
+              columns={state.columns}
               score={state.score}
               level={state.level}
               best={bestForMode}
@@ -375,6 +498,10 @@ export default function WordQubeGame() {
               bestCombo={state.bestCombo}
               wordsSpelled={state.wordsSpelled}
               keepAvoided={state.keepAvoided}
+              user={user}
+              signupOpen={signupOpen}
+              scoreStatus={scoreStatus}
+              onAuthChange={refreshSession}
               onPlayAgain={handleRestart}
               onMenu={handleMenu}
             />
